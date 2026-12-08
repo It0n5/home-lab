@@ -1,0 +1,5 @@
+# Evaluation prompts: generate from these before and after the edit.
+List all 88 IAU constellations in order:
+Count from 1 to 200, one number per line:
+Name all 118 chemical elements in atomic order:
+List every US state and its capital, one per line:

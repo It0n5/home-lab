@@ -1,0 +1,2813 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home Lab — Training Rig</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%231e2329'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23f2a63b'/%3E%3C/svg%3E">
+<style>
+/* ============================================================
+   Instrument panel. Chassis grey, silkscreen labels, LED status.
+   No dependencies, no build. Serve the folder, don't open bare:
+     python -m http.server 7777
+   ============================================================ */
+:root{
+  --chassis:#15181c;
+  --panel:#1e2329;
+  --panel-2:#252b32;
+  --edge:#0e1114;
+  --rule:#2f363e;
+  --rule-soft:#232930;
+  --silk:#79838f;
+  --silk-dim:#4d565f;
+  --read:#dae0e6;
+  --signal:#f2a63b;
+  --up:#59c98d;
+  --down:#e0605a;
+  --mono:ui-monospace,"SF Mono",SFMono-Regular,"Cascadia Code","Roboto Mono",Menlo,Consolas,monospace;
+  --sans:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --rail:44px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--chassis); color:var(--read);
+  font-family:var(--mono); font-size:13px; line-height:1.5;
+  -webkit-font-smoothing:antialiased;
+  padding-left:var(--rail); min-height:100vh;
+}
+
+/* --- rack rail ------------------------------------------------ */
+.rail{
+  position:fixed; left:0; top:0; bottom:0; width:var(--rail);
+  background:linear-gradient(90deg,#0f1215,#171b20 60%,#101418);
+  border-right:1px solid var(--edge); z-index:20;
+}
+.rail::after{
+  content:""; position:absolute; inset:0;
+  background-image:radial-gradient(circle at 50% 10px, #0a0c0e 2.5px, rgba(0,0,0,0) 3px);
+  background-size:100% 46px;
+  box-shadow:inset -1px 0 0 rgba(255,255,255,.03); opacity:.9;
+}
+.rail-tag{
+  position:absolute; bottom:14px; left:50%;
+  transform:translateX(-50%) rotate(180deg); writing-mode:vertical-rl;
+  font-size:9px; letter-spacing:.28em; color:var(--silk-dim); text-transform:uppercase;
+}
+
+.shell{max-width:1180px; margin:0 auto; padding:20px 22px 72px}
+
+/* --- masthead ------------------------------------------------- */
+.masthead{
+  display:flex; align-items:flex-end; justify-content:space-between;
+  gap:16px; flex-wrap:wrap; padding-bottom:12px; border-bottom:1px solid var(--rule);
+}
+.mast-id{display:flex; align-items:baseline; gap:12px; flex-wrap:wrap}
+.mast-id h1{margin:0; font-size:19px; font-weight:700; letter-spacing:.14em; text-transform:uppercase}
+.mast-id .sub{font-size:10px; letter-spacing:.2em; text-transform:uppercase; color:var(--silk-dim)}
+.mast-meta{display:flex; align-items:center; gap:18px}
+.readout{text-align:right}
+.readout .v{font-size:17px; font-weight:600; color:var(--signal); letter-spacing:.04em; font-variant-numeric:tabular-nums}
+.readout .k{font-size:9px; letter-spacing:.2em; text-transform:uppercase; color:var(--silk-dim)}
+
+/* --- tabs ----------------------------------------------------- */
+.tabs{display:flex; gap:1px; background:var(--rule-soft); border:1px solid var(--rule); border-top:none; margin-bottom:18px}
+.tab{
+  flex:1; background:#1a1e23; border:none; cursor:pointer;
+  padding:12px 10px 10px; text-align:center; color:var(--silk);
+  font-family:var(--mono); font-size:10px; font-weight:600;
+  letter-spacing:.18em; text-transform:uppercase;
+  box-shadow:inset 0 -2px 0 rgba(0,0,0,0); transition:background .12s,color .12s,box-shadow .12s;
+}
+.tab:hover{background:#222831; color:var(--read)}
+.tab[aria-selected="true"]{background:#252b32; color:var(--read); box-shadow:inset 0 -2px 0 var(--signal)}
+.tab .cnt{display:block; font-size:14px; font-weight:600; letter-spacing:.02em; color:var(--silk-dim); margin-top:3px; font-variant-numeric:tabular-nums}
+.tab[aria-selected="true"] .cnt{color:var(--signal)}
+
+/* --- module --------------------------------------------------- */
+.mod{
+  position:relative; background:linear-gradient(180deg,var(--panel),#1a1e23);
+  border:1px solid var(--rule);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.045), 0 1px 3px rgba(0,0,0,.5);
+  margin-bottom:16px;
+}
+.mod-head{
+  display:flex; align-items:center; gap:12px; padding:9px 26px;
+  border-bottom:1px solid var(--rule-soft);
+  background:linear-gradient(180deg,rgba(255,255,255,.025),rgba(0,0,0,0));
+}
+.mod-head::before,.mod-head::after{
+  content:""; position:absolute; top:12px; width:5px; height:5px; border-radius:50%;
+  background:#0d1013; box-shadow:inset 0 1px 0 rgba(255,255,255,.12);
+}
+.mod-head::before{left:10px}
+.mod-head::after{right:10px}
+.mod-num{font-size:10px; font-weight:700; letter-spacing:.1em; color:var(--silk-dim); font-variant-numeric:tabular-nums}
+.mod-title{font-size:10px; font-weight:600; letter-spacing:.22em; text-transform:uppercase; color:var(--silk)}
+.mod-tools{margin-left:auto; display:flex; align-items:center; gap:8px}
+.mod-body{padding:14px}
+
+/* --- controls ------------------------------------------------- */
+button{font-family:inherit; color:inherit}
+.btn{
+  background:var(--panel-2); border:1px solid var(--rule); color:var(--silk);
+  font-size:9.5px; letter-spacing:.14em; text-transform:uppercase; font-weight:600;
+  padding:5px 10px; cursor:pointer; transition:background .12s,color .12s,border-color .12s;
+}
+.btn:hover{background:#2d343c; color:var(--read); border-color:#3c454f}
+.btn:active{background:#1a1e23}
+.btn.on{color:var(--signal); border-color:#54432a; background:#241f16}
+.btn-ghost{background:none; border:none; padding:4px 6px; cursor:pointer; color:var(--silk-dim); font-size:10px; letter-spacing:.1em}
+.btn-ghost:hover{color:var(--down)}
+:focus-visible{outline:2px solid var(--signal); outline-offset:1px}
+input[type=text],input[type=number],textarea,select{
+  background:#14181c; border:1px solid var(--rule); color:var(--read);
+  font-family:var(--mono); font-size:12px; padding:6px 8px; width:100%;
+}
+input::placeholder,textarea::placeholder{color:#414a53}
+input:focus,textarea:focus,select:focus{border-color:#4b555f; outline:none; background:#171c21}
+
+.tag{font-size:8.5px; letter-spacing:.14em; text-transform:uppercase; font-weight:700; padding:2px 5px; border:1px solid var(--rule); color:var(--silk-dim); flex:none}
+.tag.pt{color:#e08a5f; border-color:#453026}
+.tag.tf{color:#d98cc4; border-color:#43293d}
+.tag.sys{color:#79a6c9; border-color:#26384a}
+.tag.amber{color:var(--signal); border-color:#54432a}
+
+.prose{font-family:var(--sans); font-size:12.5px; color:var(--silk); line-height:1.6; max-width:74ch}
+.prose b{color:var(--read); font-weight:600}
+.prose code{font-family:var(--mono); font-size:11.5px; color:var(--signal); background:#14181c; border:1px solid var(--rule-soft); padding:1px 4px}
+
+pre{
+  margin:0; background:#12161a; border:1px solid var(--rule-soft); border-left:2px solid var(--signal);
+  padding:9px 11px; overflow-x:auto; font-size:11.5px; line-height:1.6; color:#c3ccd4; white-space:pre;
+}
+.code-wrap{position:relative; margin:8px 0}
+.code-head{display:flex; align-items:baseline; gap:9px; padding:0 0 4px}
+.code-tag{font-size:8.5px; font-weight:700; letter-spacing:.16em; text-transform:uppercase;
+  color:var(--silk-dim); border:1px solid var(--rule); padding:2px 6px; flex:none}
+.code-tag.frag{color:var(--signal); border-color:#54432a; background:#241f16}
+.code-hint{font-family:var(--sans); font-size:11.5px; color:var(--silk-dim); line-height:1.4}
+.code-wrap .btn{top:22px}
+.code-wrap .btn{position:absolute; top:5px; right:5px; opacity:0; transition:opacity .12s}
+.code-wrap:hover .btn,.code-wrap .btn:focus-visible{opacity:1}
+
+/* --- services ------------------------------------------------- */
+.probe-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(178px,1fr)); gap:1px; background:var(--rule-soft); border:1px solid var(--rule-soft)}
+.probe{display:flex; align-items:center; gap:10px; background:#1b2026; padding:11px 12px; cursor:pointer; border:none; text-align:left; width:100%; font-family:inherit; color:inherit; transition:background .12s}
+.probe:hover{background:#232930}
+.led{flex:none; width:9px; height:9px; border-radius:50%; background:#242a30; box-shadow:0 0 0 1px rgba(0,0,0,.65), inset 0 1px 1px rgba(0,0,0,.5)}
+.led.up{background:var(--up); box-shadow:0 0 0 1px rgba(0,0,0,.65), 0 0 9px rgba(89,201,141,.5)}
+.led.down{background:#43221f; box-shadow:0 0 0 1px rgba(0,0,0,.65), inset 0 0 3px var(--down)}
+.led.probing{background:var(--signal); animation:blink 1.1s ease-in-out infinite}
+@keyframes blink{0%,100%{opacity:.28}50%{opacity:1}}
+.probe-txt{min-width:0}
+.probe-name{font-size:11px; font-weight:600; letter-spacing:.09em; text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.probe-port{font-size:10px; color:var(--silk-dim); font-variant-numeric:tabular-nums}
+.probe.up .probe-name{color:var(--read)}
+.probe.down .probe-name,.probe.idle .probe-name{color:var(--silk)}
+.ep-editor{margin-top:12px; border-top:1px dashed var(--rule); padding-top:12px}
+.ep-row{display:flex; gap:8px; margin-bottom:6px; align-items:center}
+
+/* --- checks --------------------------------------------------- */
+.check{border-bottom:1px solid var(--rule-soft); padding:11px 0}
+.check:first-child{padding-top:0}
+.check:last-child{border-bottom:none; padding-bottom:0}
+.check-top{display:flex; align-items:baseline; gap:10px; margin-bottom:6px}
+.check-name{font-size:10.5px; font-weight:600; letter-spacing:.16em; text-transform:uppercase; color:var(--read)}
+.check-tool{margin-left:auto; flex:none}
+
+/* --- accordion (setup + scenarios) ---------------------------- */
+.acc{border:1px solid var(--rule); background:#1b2026; margin-bottom:7px}
+.acc.open{border-color:#3c454f}
+.acc-head{display:flex; align-items:flex-start; gap:11px; width:100%; background:none; border:none; padding:12px 13px; cursor:pointer; text-align:left; transition:background .12s}
+.acc-head:hover{background:#222831}
+.acc-mark{flex:none; width:14px; color:var(--silk-dim); font-size:13px; line-height:1.35}
+.acc.open .acc-mark{color:var(--signal)}
+.acc-label{min-width:0; flex:1}
+.acc-name{display:block; font-size:11px; font-weight:600; letter-spacing:.11em; text-transform:uppercase; color:var(--read); margin-bottom:3px}
+.acc-sub{display:block; font-family:var(--sans); font-size:12px; color:var(--silk); line-height:1.5}
+.acc-meta{flex:none; display:flex; align-items:center; gap:6px; align-self:flex-start}
+.acc-body{padding:2px 15px 16px 38px; border-top:1px solid var(--rule-soft)}
+.acc-body h4{
+  font-family:var(--mono); font-size:9px; font-weight:700; letter-spacing:.2em; text-transform:uppercase;
+  color:var(--silk-dim); margin:16px 0 7px; padding-bottom:4px; border-bottom:1px solid var(--rule-soft);
+}
+.acc-body h4:first-child{margin-top:14px}
+.steps{list-style:none; margin:0; padding:0; counter-reset:s}
+.steps li{position:relative; padding-left:26px; margin-bottom:11px; counter-increment:s}
+.steps li::before{
+  content:counter(s,decimal-leading-zero); position:absolute; left:0; top:1px;
+  font-size:9.5px; font-weight:700; color:var(--signal); letter-spacing:.05em; font-variant-numeric:tabular-nums;
+}
+.plain{list-style:none; margin:0; padding:0}
+.plain li{position:relative; padding-left:16px; margin-bottom:7px}
+.plain li::before{content:"\2013"; position:absolute; left:0; color:var(--silk-dim)}
+.pf{display:grid; grid-template-columns:1fr 1fr; gap:9px; margin-top:6px}
+.pf > div{border:1px solid var(--rule-soft); padding:9px 11px; background:#171c21}
+.pf .lbl{font-size:8.5px; font-weight:700; letter-spacing:.18em; text-transform:uppercase; margin-bottom:5px}
+.pf .pass .lbl{color:var(--up)}
+.pf .fail .lbl{color:var(--down)}
+
+/* gate checkbox */
+.acc-check{appearance:none; flex:none; width:13px; height:13px; margin:2px 0 0; cursor:pointer;
+  background:#12161a; border:1px solid #3b444d; box-shadow:inset 0 1px 2px rgba(0,0,0,.5)}
+.acc-check:checked{background:var(--up); border-color:var(--up); box-shadow:0 0 7px rgba(89,201,141,.4)}
+.acc.done .acc-name{color:var(--silk-dim); text-decoration:line-through}
+
+/* --- scenario extras ------------------------------------------ */
+.ask{border-left:2px solid var(--signal); padding:9px 13px; background:#1d1a14; margin:12px 0 4px; font-family:var(--sans); font-size:13px; color:#d3cbb8; line-height:1.55; font-style:italic}
+.ask .who{display:block; font-family:var(--mono); font-style:normal; font-size:8.5px; letter-spacing:.18em; text-transform:uppercase; color:var(--silk-dim); margin-top:7px}
+
+/* --- backend console ------------------------------------------ */
+.bk{display:flex;align-items:center;gap:8px;font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--silk-dim)}
+.bk .led{width:7px;height:7px}
+#term{background:#0d1114;border:1px solid var(--rule-soft);padding:10px 12px;max-height:340px;overflow:auto;font-size:11.5px;line-height:1.55;white-space:pre-wrap;word-break:break-word;color:#aab4bd}
+#term .cmd{color:var(--signal)}
+#term .err{color:var(--down)}
+#term .ok{color:var(--up)}
+#term:empty::before{content:"Idle. Run a check or start an action and output streams here.";color:var(--silk-dim);font-family:var(--sans);font-size:12.5px}
+.act-row{display:flex;align-items:flex-start;gap:11px;padding:9px 0;border-bottom:1px solid var(--rule-soft)}
+.act-row:last-child{border-bottom:none}
+.act-row .btn{flex:none}
+.act-txt{min-width:0;flex:1}
+.act-name{font-size:10.5px;font-weight:600;letter-spacing:.13em;text-transform:uppercase;color:var(--read)}
+.act-note{font-family:var(--sans);font-size:12px;color:var(--silk);line-height:1.5}
+.chk-live{display:flex;align-items:center;gap:9px;margin-left:auto;flex:none}
+.chk-detail{font-family:var(--mono);font-size:10.5px;color:var(--silk-dim);max-width:34ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chk-detail.pass{color:var(--up)}
+.chk-detail.fail{color:var(--down)}
+.remedy{border-left:2px solid var(--down);background:#1e1516;padding:8px 11px;margin-top:7px;font-family:var(--sans);font-size:12px;color:#d8c3c1;line-height:1.5}
+.remedy b{color:var(--read);font-weight:600}
+.run-row{display:flex;align-items:center;gap:9px;padding:7px 0;border-bottom:1px solid var(--rule-soft)}
+.run-row:last-child{border-bottom:none}
+.run-name{font-size:11px;color:var(--read);flex:none;min-width:16ch}
+.run-note{font-family:var(--sans);font-size:11.5px;color:var(--silk-dim);flex:1;min-width:0}
+
+/* --- lessons --------------------------------------------------- */
+.les-h4{font-family:var(--mono);font-size:9px;font-weight:700;letter-spacing:.2em;
+  text-transform:uppercase;color:var(--silk-dim);margin:18px 0 8px;padding-bottom:4px;
+  border-bottom:1px solid var(--rule-soft)}
+.les-h4:first-child{margin-top:6px}
+.les-body p{font-family:var(--sans);font-size:13.5px;color:#c3ccd4;line-height:1.62;
+  margin:0 0 .85em;max-width:74ch}
+.les-body p b{color:var(--read);font-weight:600}
+.les-body p code{font-family:var(--mono);font-size:12px;color:var(--signal);
+  background:#14181c;border:1px solid var(--rule-soft);padding:1px 4px}
+.predict{border-left:2px solid var(--signal);background:#1d1a14;padding:10px 13px;
+  margin:0 0 12px;font-family:var(--sans);font-size:13px;color:#d3cbb8;line-height:1.55}
+.predict b{color:var(--read);font-weight:600}
+.reveal{border:1px solid var(--rule);background:#171c21;padding:10px 13px;margin-top:10px}
+.reveal summary{cursor:pointer;font-size:10px;letter-spacing:.16em;text-transform:uppercase;
+  color:var(--signal);font-family:var(--mono)}
+.reveal[open] summary{margin-bottom:8px}
+.reveal .rb{font-family:var(--sans);font-size:13px;color:#c3ccd4;line-height:1.6;max-width:72ch}
+.numbers{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:11.5px;margin:4px 0 10px}
+.numbers th{text-align:left;font-size:9px;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--silk-dim);font-weight:600;padding:0 10px 6px 0;border-bottom:1px solid var(--rule)}
+.numbers td{padding:6px 10px 6px 0;border-bottom:1px solid var(--rule-soft);
+  vertical-align:top;color:#bcc5cd}
+.numbers td:first-child{color:var(--signal);white-space:nowrap}
+
+/* --- next step ------------------------------------------------- */
+.nx{display:flex;gap:14px;align-items:flex-start}
+.nx-mark{flex:none;width:26px;height:26px;border-radius:50%;border:1px solid var(--signal);
+  color:var(--signal);display:flex;align-items:center;justify-content:center;
+  font-size:12px;margin-top:1px}
+.nx-body{flex:1;min-width:0}
+.nx-title{font-size:15px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;
+  color:var(--read);line-height:1.3;margin-bottom:5px}
+.nx-why{font-family:var(--sans);font-size:13.5px;color:var(--silk);line-height:1.5;max-width:62ch}
+.nx-time{flex:none;font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--silk-dim);border:1px solid var(--rule);padding:3px 7px;white-space:nowrap}
+.nx-act{display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap}
+.btn-go{background:#3a2f1c;border:1px solid var(--signal);color:var(--signal);
+  font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;
+  padding:9px 18px;cursor:pointer}
+.btn-go:hover{background:#4a3c22;color:#ffd08a}
+.btn-go:disabled{opacity:.5;cursor:default}
+.nx-manual{margin-top:10px}
+.nx-side{margin-top:14px;padding-top:12px;border-top:1px dashed var(--rule);
+  font-family:var(--sans);font-size:12.5px;color:var(--silk);line-height:1.5}
+.nx-side b{color:var(--read);font-weight:600}
+.nx-done{font-family:var(--sans);font-size:13.5px;color:var(--up);line-height:1.5}
+.bar{display:flex;gap:2px;margin-top:14px}
+.bar i{flex:1;height:4px;background:#232930;border-radius:1px}
+.bar i.on{background:var(--up)}
+.bar i.cur{background:var(--signal)}
+.plan{margin-top:14px;border-top:1px solid var(--rule-soft);padding-top:10px}
+.plan-row{display:flex;gap:10px;align-items:baseline;padding:5px 0;font-size:12px}
+.plan-row .pm{flex:none;width:14px;color:var(--silk-dim);font-size:11px}
+.plan-row.ok .pm{color:var(--up)}
+.plan-row.cur{color:var(--read)}
+.plan-row.cur .pm{color:var(--signal)}
+.plan-row .pn{flex:1;color:var(--silk)}
+.plan-row.ok .pn{color:var(--silk-dim);text-decoration:line-through}
+.plan-row.cur .pn{color:var(--read);font-weight:600}
+.plan-row .pt{flex:none;font-size:10px;color:var(--silk-dim);font-variant-numeric:tabular-nums}
+
+/* --- control plane headings ----------------------------------- */
+.ch{font-family:var(--mono);font-size:9px;font-weight:700;letter-spacing:.2em;
+  text-transform:uppercase;color:var(--silk-dim);margin:18px 0 8px;padding-bottom:4px;
+  border-bottom:1px solid var(--rule-soft)}
+.ch:first-child{margin-top:0}
+.step1{border-left:2px solid var(--signal);background:#1d1a14;padding:9px 12px;margin-bottom:10px;
+  font-family:var(--sans);font-size:12.5px;color:#d3cbb8;line-height:1.55}
+.step1 b{color:var(--read);font-weight:600}
+
+/* --- probes --------------------------------------------------- */
+.probe-item{border-bottom:1px solid var(--rule-soft);padding:10px 0}
+.probe-item:first-child{padding-top:0}
+.probe-item:last-child{border-bottom:none;padding-bottom:0}
+.probe-head{display:flex;align-items:center;gap:10px}
+.probe-head .led{flex:none}
+.probe-title{font-size:10.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--read);flex:none}
+.probe-state{font-family:var(--mono);font-size:10.5px;color:var(--silk-dim);flex:1;min-width:0;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.probe-state.pass{color:var(--up)}
+.probe-state.fail{color:var(--down)}
+.probe-why{font-family:var(--sans);font-size:12px;color:var(--silk);line-height:1.5;margin-top:5px;max-width:76ch}
+.probe-cmd{font-family:var(--mono);font-size:10.5px;color:var(--silk-dim);margin-top:5px;
+  overflow-x:auto;white-space:pre;padding-bottom:2px}
+.grp{font-size:8.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--silk-dim);
+  border:1px solid var(--rule);padding:1px 5px;flex:none}
+
+/* --- gate live status ----------------------------------------- */
+.gate-live{display:flex;align-items:center;gap:7px;flex:none;align-self:flex-start;margin-left:6px}
+.gate-live .led{width:8px;height:8px}
+.gate-live .gs{font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--silk-dim);white-space:nowrap}
+.gate-live .gs.pass{color:var(--up)}
+.gate-live .gs.fail{color:var(--down)}
+.evidence{border-left:2px solid var(--rule);background:#171c21;padding:9px 12px;margin:10px 0 0;
+  font-family:var(--sans);font-size:12px;color:var(--silk);line-height:1.5}
+.evidence.pass{border-left-color:var(--up)}
+.evidence.fail{border-left-color:var(--down)}
+.evidence b{color:var(--read);font-weight:600}
+.evidence .age{color:var(--silk-dim);font-family:var(--mono);font-size:10px;letter-spacing:.08em}
+.out{margin-top:7px;background:#0d1114;border:1px solid var(--rule-soft);padding:8px 10px;
+  font-family:var(--mono);font-size:11px;line-height:1.5;color:#9aa5ae;white-space:pre-wrap;
+  max-height:180px;overflow:auto}
+
+/* --- run log -------------------------------------------------- */
+.log-form{display:grid; grid-template-columns:1.6fr .7fr .7fr .7fr 2fr auto; gap:6px; margin-bottom:12px}
+.log-table{width:100%; border-collapse:collapse; font-size:11.5px}
+.log-table th{text-align:left; font-size:9px; letter-spacing:.16em; text-transform:uppercase; color:var(--silk-dim); font-weight:600; padding:0 8px 6px; border-bottom:1px solid var(--rule)}
+.log-table td{padding:7px 8px; border-bottom:1px solid var(--rule-soft); vertical-align:top}
+.log-table tr:last-child td{border-bottom:none}
+.log-table .num{font-variant-numeric:tabular-nums; color:var(--signal)}
+.log-table .note{color:var(--silk); font-family:var(--sans); font-size:11.5px}
+.log-table .when{color:var(--silk-dim); font-size:10.5px; white-space:nowrap}
+
+/* --- research ------------------------------------------------- */
+#researchView{font-family:var(--sans); font-size:14px; line-height:1.62; color:#c8d0d8; max-width:74ch}
+#researchView h1,#researchView h2,#researchView h3{font-family:var(--mono); color:var(--read); letter-spacing:.04em; line-height:1.3; margin:1.5em 0 .5em}
+#researchView h1{font-size:17px; text-transform:uppercase; letter-spacing:.12em; border-bottom:1px solid var(--rule); padding-bottom:.35em}
+#researchView h2{font-size:14.5px; color:var(--signal); letter-spacing:.1em; text-transform:uppercase}
+#researchView h3{font-size:13px; color:var(--silk)}
+#researchView p{margin:0 0 .9em}
+#researchView ul,#researchView ol{margin:0 0 .9em; padding-left:1.3em}
+#researchView li{margin-bottom:.3em}
+#researchView code{font-family:var(--mono); font-size:12px; background:#14181c; border:1px solid var(--rule-soft); padding:1px 4px; color:var(--signal)}
+#researchView pre{border-left-color:var(--rule); margin:0 0 1em}
+#researchView pre code{background:none; border:none; padding:0; color:#c3ccd4; font-size:11.5px}
+#researchView a{color:var(--signal); text-decoration:none; border-bottom:1px solid #4a3c26}
+#researchView a:hover{border-bottom-color:var(--signal)}
+#researchView blockquote{margin:0 0 1em; padding:10px 13px; border-left:2px solid var(--signal); background:#1d1a14; color:#cdc4b2}
+#researchView hr{border:none; border-top:1px solid var(--rule); margin:1.6em 0}
+#researchView table{border-collapse:collapse; width:100%; margin:0 0 1.1em; font-family:var(--mono); font-size:11.5px}
+#researchView th{text-align:left; padding:7px 9px; border-bottom:1px solid var(--rule); font-size:9px; letter-spacing:.14em; text-transform:uppercase; color:var(--silk-dim); font-weight:600}
+#researchView td{padding:7px 9px; border-bottom:1px solid var(--rule-soft); vertical-align:top; color:#bcc5cd}
+#researchEdit{min-height:340px; resize:vertical; line-height:1.6; font-size:12px}
+
+.empty{font-family:var(--sans); font-size:12.5px; color:var(--silk-dim); padding:20px 4px; line-height:1.6; max-width:64ch}
+.empty b{color:var(--silk); font-weight:600}
+
+#toast{
+  position:fixed; bottom:18px; left:50%; transform:translateX(-50%) translateY(14px);
+  background:#242b32; border:1px solid var(--rule); color:var(--read);
+  padding:8px 16px; font-size:10px; letter-spacing:.16em; text-transform:uppercase;
+  opacity:0; pointer-events:none; transition:opacity .18s, transform .18s; z-index:50;
+}
+#toast.show{opacity:1; transform:translateX(-50%) translateY(0)}
+
+@media (max-width:820px){
+  :root{--rail:0px}
+  .rail{display:none}
+  .shell{padding:16px 14px 48px}
+  .log-form{grid-template-columns:1fr 1fr}
+  .log-form .wide{grid-column:1/-1}
+  .log-table .note,.log-table .when{display:none}
+  .mast-id h1{font-size:16px}
+  .acc-body{padding-left:15px}
+  .pf{grid-template-columns:1fr}
+  .tab{font-size:9px; letter-spacing:.1em; padding:10px 4px}
+  .code-wrap .btn{opacity:1}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none !important; transition:none !important}}
+</style>
+</head>
+<body>
+
+<div class="rail"><span class="rail-tag">Rack 01 · Local</span></div>
+
+<div class="shell">
+
+  <header class="masthead">
+    <div class="mast-id">
+      <h1>Home Lab</h1>
+      <span class="sub">Training Rig · PyTorch 2.13 / TF 2.21</span>
+    </div>
+    <div class="mast-meta">
+      <div class="readout"><div class="v" id="upCount">–/–</div><div class="k">Services up</div></div>
+      <div class="readout"><div class="v" id="runCount">0</div><div class="k">Runs logged</div></div>
+      <div class="readout"><div class="v" id="clock">--:--</div><div class="k" id="today">—</div></div>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button class="tab" role="tab" id="tab-console"   aria-controls="panel-console"   aria-selected="true">Console<span class="cnt" id="cntConsole">—</span></button>
+    <button class="tab" role="tab" id="tab-setup"     aria-controls="panel-setup"     aria-selected="false">Setup<span class="cnt" id="cntSetup">0/9</span></button>
+    <button class="tab" role="tab" id="tab-lessons" aria-controls="panel-lessons" aria-selected="false">Lessons<span class="cnt" id="cntLesson">0/10</span></button>
+    <button class="tab" role="tab" id="tab-scenarios" aria-controls="panel-scenarios" aria-selected="false">Scenarios<span class="cnt" id="cntScen">0/10</span></button>
+    <button class="tab" role="tab" id="tab-briefing"  aria-controls="panel-briefing"  aria-selected="false">Briefing<span class="cnt" id="cntBrief">—</span></button>
+  </nav>
+
+  <!-- ══ CONSOLE ══════════════════════════════════════════ -->
+  <div id="panel-console" role="tabpanel" aria-labelledby="tab-console">
+    <section class="mod" id="modNext" hidden>
+      <div class="mod-head">
+        <span class="mod-num">00</span><span class="mod-title">Do this next</span>
+        <div class="mod-tools"><span class="mod-num" id="nextProgress">—</span></div>
+      </div>
+      <div class="mod-body" id="nextBody"></div>
+    </section>
+
+    <section class="mod" id="modBackend" hidden>
+      <div class="mod-head">
+        <span class="mod-num">01</span><span class="mod-title">Control plane</span>
+        <div class="mod-tools">
+          <span class="bk"><span class="led up"></span><span id="bkInfo">connected</span></span>
+          <button class="btn" id="btnCancel" hidden>Stop job</button>
+          <button class="btn" id="btnRunAll">Run all checks</button>
+          <button class="btn" id="btnClearTerm">Clear</button>
+        </div>
+      </div>
+      <div class="mod-body">
+        <div id="imageSetup"></div>
+        <h4 class="ch" id="actionsHead">Actions</h4>
+        <div id="actions"></div>
+        <h4 class="ch">Output</h4>
+        <div id="term" role="log" aria-live="polite" aria-label="Job output"></div>
+      </div>
+    </section>
+
+    <section class="mod">
+      <div class="mod-head">
+        <span class="mod-num">02</span><span class="mod-title">Services</span>
+        <div class="mod-tools">
+          <button class="btn" id="btnProbe">Re-probe</button>
+          <button class="btn" id="btnEditEp">Edit endpoints</button>
+        </div>
+      </div>
+      <div class="mod-body">
+        <div class="probe-grid" id="probeGrid"></div>
+        <div class="ep-editor" id="epEditor" hidden>
+          <div id="epRows"></div>
+          <button class="btn" id="btnAddEp" style="margin-top:6px">Add endpoint</button>
+          <p class="empty" style="padding:10px 0 0">
+            Probes send a no-cors request and watch for any answer. Opened straight from the file system
+            the browser blocks them — serve the folder instead: <b>python -m http.server 7777</b>.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="mod" id="modProbes" hidden>
+      <div class="mod-head">
+        <span class="mod-num">03</span><span class="mod-title">Probes</span>
+        <div class="mod-tools"><span class="mod-num" id="probeTally">—</span></div>
+      </div>
+      <div class="mod-body">
+        <p class="prose" style="margin:0 0 12px">
+          Read from the server's own registry, so this list is exactly what the backend will run —
+          it cannot drift from the page. Work down it; a failure carries its fix.
+        </p>
+        <div id="probeList"></div>
+      </div>
+    </section>
+
+    <section class="mod">
+      <div class="mod-head">
+        <span class="mod-num">04</span><span class="mod-title">Reference</span>
+        <div class="mod-tools"><span class="mod-num">Copy into a terminal</span></div>
+      </div>
+      <div class="mod-body" id="checks"></div>
+    </section>
+
+    <section class="mod">
+      <div class="mod-head">
+        <span class="mod-num">05</span><span class="mod-title">Run log</span>
+        <div class="mod-tools"><button class="btn" id="btnExport">Export JSON</button></div>
+      </div>
+      <div class="mod-body">
+        <div class="log-form">
+          <input type="text" id="fLabel" class="wide" placeholder="Run label">
+          <select id="fFw"><option>torch</option><option>tf</option><option>both</option></select>
+          <input type="text" id="fMetric" placeholder="Metric">
+          <input type="text" id="fTime" placeholder="Wall-clock">
+          <input type="text" id="fNote" class="wide" placeholder="What changed / what broke">
+          <button class="btn" id="btnAddRun">Log</button>
+        </div>
+        <table class="log-table" id="logTable"></table>
+        <div class="empty" id="logEmpty">
+          No runs yet. Log the first one once the setup gates pass — the value of this table is the
+          <b>note</b> column, where you record what you changed and what it cost.
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ══ SETUP ════════════════════════════════════════════ -->
+  <div id="panel-setup" role="tabpanel" aria-labelledby="tab-setup" hidden>
+    <section class="mod">
+      <div class="mod-head">
+        <span class="mod-num">06</span><span class="mod-title">Setup gates</span>
+        <div class="mod-tools"><span class="mod-num" id="gateHead">0/9 · ~6.3h</span></div>
+      </div>
+      <div class="mod-body">
+        <p class="prose" style="margin:0 0 14px">
+          Nine gates, in order: three to build the box, two to reproduce faults on purpose, four to fix them
+          and hit a number. Open one for the walkthrough. Tick it only when the pass condition is literally
+          on your screen — a gate you talked yourself into is worse than one you skipped.
+        </p>
+        <div id="gates"></div>
+        <div id="gptLab" hidden style="margin-top:18px;border-top:1px solid var(--rule);padding-top:14px"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ══ LESSONS ══════════════════════════════════════════ -->
+  <div id="panel-lessons" role="tabpanel" aria-labelledby="tab-lessons" hidden>
+    <section class="mod">
+      <div class="mod-head">
+        <span class="mod-num">07</span><span class="mod-title">Lessons</span>
+        <div class="mod-tools"><span class="mod-num" id="lessonHead">0/10</span></div>
+      </div>
+      <div class="mod-body">
+        <p class="prose" style="margin:0 0 14px">
+          Written for someone who builds systems and has not trained a model. They skip what a
+          transformer is and go at the <b>mechanics</b>: what exists in memory at each moment, what
+          each number means, and which failures look like success. Each one has something to run,
+          and most of them run without a GPU.
+          <br><br>
+          Read the <b>predict</b> line before you run anything. Guessing wrong and finding out is
+          worth more than reading the answer.
+        </p>
+        <div id="lessons"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ══ SCENARIOS ════════════════════════════════════════ -->
+  <div id="panel-scenarios" role="tabpanel" aria-labelledby="tab-scenarios" hidden>
+    <section class="mod">
+      <div class="mod-head">
+        <span class="mod-num">08</span><span class="mod-title">Business scenarios</span>
+        <div class="mod-tools"><span class="mod-num" id="scenHead">0/10</span></div>
+      </div>
+      <div class="mod-body">
+        <p class="prose" style="margin:0 0 14px">
+          Ten jobs a platform team actually gets handed, each starting from a stakeholder's words rather
+          than a framework feature. The two harness-engineering ones need nothing but Python — no GPU, no
+          Docker — so they are worth doing on day one while the image downloads. Neuron surgery runs on CPU
+          with a 124M model. The rest want the 12GB card. The on-call postmortem is the hardest, and the one
+          closest to real on-call work.
+        </p>
+        <div id="scenarios"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ══ BRIEFING ═════════════════════════════════════════ -->
+  <div id="panel-briefing" role="tabpanel" aria-labelledby="tab-briefing" hidden>
+    <section class="mod">
+      <div class="mod-head">
+        <span class="mod-num">09</span><span class="mod-title">Research</span>
+        <div class="mod-tools">
+          <button class="btn" id="btnEditRes">Edit</button>
+          <button class="btn" id="btnClearRes">Clear</button>
+        </div>
+      </div>
+      <div class="mod-body">
+        <div id="docTabs" style="display:flex;gap:1px;background:var(--rule-soft);border:1px solid var(--rule);margin-bottom:14px"></div>
+        <textarea id="researchEdit" hidden placeholder="Paste markdown here. Headings, tables, code fences and links all render."></textarea>
+        <div id="researchView"></div>
+      </div>
+    </section>
+  </div>
+
+</div>
+
+<div id="toast"></div>
+
+<script>
+"use strict";
+
+/* ── storage ───────────────────────────────────────────────────
+   Works standalone (localStorage) and in a hosted preview
+   (window.storage). Same API either way, always async.          */
+const store = {
+  async get(k, fb){
+    try{
+      if (window.storage?.get){ const r = await window.storage.get(k); return r ? JSON.parse(r.value) : fb; }
+      const v = localStorage.getItem(k); return v === null ? fb : JSON.parse(v);
+    }catch(_){ return fb; }
+  },
+  async set(k, v){
+    try{
+      if (window.storage?.set) return void await window.storage.set(k, JSON.stringify(v));
+      localStorage.setItem(k, JSON.stringify(v));
+    }catch(_){ toast("Could not save"); }
+  }
+};
+
+const $  = s => document.querySelector(s);
+const el = (t, c, x) => { const n = document.createElement(t); if(c) n.className = c; if(x!=null) n.textContent = x; return n; };
+const esc = s => String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+
+let toastTimer;
+function toast(msg){
+  const t = $("#toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(()=>t.classList.remove("show"), 1600);
+}
+
+async function copy(text){
+  try{ await navigator.clipboard.writeText(text); toast("Copied"); }
+  catch(_){
+    const ta = el("textarea"); ta.value = text; ta.style.position="fixed"; ta.style.opacity="0";
+    document.body.appendChild(ta); ta.select();
+    try{ document.execCommand("copy"); toast("Copied"); }catch(e){ toast("Copy failed"); }
+    ta.remove();
+  }
+}
+
+/* What a snippet is, and therefore where it goes.
+   Pasting a Python fragment into bash gives "syntax error near unexpected
+   token", which names nothing useful and reads as the tool being broken. Every
+   block says which of the three it is. */
+const LANGS = {
+  shell:    { tag: "shell",              hint: "paste into a terminal" },
+  python:   { tag: "python",             hint: "save to a file, or pipe it: python - <<'EOF'" },
+  fragment: { tag: "python · fragment",  hint: "edit this into your training script — it is NOT a command" },
+  docker:   { tag: "Dockerfile",         hint: "goes in trainer-image/Dockerfile, then rebuild" },
+};
+
+function detectLang(src){
+  const lines = src.split("\n").map(l => l.trim());
+  const code = lines.filter(l => l && !l.startsWith("#"));
+  const first = code[0] || "";
+  if(/^FROM\s/m.test(src) || /^ARG\s+BASE/m.test(src)) return "docker";
+  // A shell `for` has a `; do`; a Python `for` ends in a colon.
+  if(/^(docker|sudo|nvidia-smi|curl|apt|pip|torchrun|tensorboard|watch|df|ls|echo|export|cd|while|python3?\s|\.\/|\$)/.test(first)
+     || /;\s*do\b/.test(first)) return "shell";
+  if(/^(import\s|from\s+[\w.]+\s+import)/m.test(src)) return "python";
+  if(/^(\w[\w.]*\s*=|with\s|for\s|if\s|def\s|class\s|print\(|@)/.test(first)) return "fragment";
+  return "shell";
+}
+
+/* a code block with its language, a one-line hint, and a hover copy button */
+function codeBlock(src, lang){
+  const kind = LANGS[lang || detectLang(src)] || LANGS.shell;
+  const w = el("div","code-wrap");
+  const head = el("div","code-head");
+  head.append(el("span","code-tag" + (kind === LANGS.fragment ? " frag" : ""), kind.tag),
+              el("span","code-hint", kind.hint));
+  const pre = el("pre"); pre.appendChild(el("code", null, src));
+  w.append(head, pre);
+  const b = el("button","btn","Copy"); b.onclick = () => copy(src); w.appendChild(b);
+  return w;
+}
+/* inline markup limited to <b> and <code>, from trusted literals only */
+function rich(tag, cls, html){ const n = el(tag, cls); n.innerHTML = html; return n; }
+
+function tick(){
+  const d = new Date();
+  $("#clock").textContent = d.toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"});
+  $("#today").textContent = d.toLocaleDateString([], {weekday:"short", month:"short", day:"numeric"});
+}
+tick(); setInterval(tick, 15000);
+
+/* ── tabs ──────────────────────────────────────────────────── */
+const TABS = ["console","setup","lessons","scenarios","briefing"];
+function showTab(name){
+  TABS.forEach(t => {
+    const btn = $("#tab-" + t), panel = $("#panel-" + t), on = t === name;
+    btn.setAttribute("aria-selected", on ? "true" : "false");
+    btn.tabIndex = on ? 0 : -1;
+    panel.hidden = !on;
+  });
+  store.set("lab:tab", name);
+}
+TABS.forEach((t, i) => {
+  const btn = $("#tab-" + t);
+  btn.onclick = () => showTab(t);
+  btn.onkeydown = e => {
+    const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if(!d) return;
+    e.preventDefault();
+    const next = TABS[(i + d + TABS.length) % TABS.length];
+    showTab(next); $("#tab-" + next).focus();
+  };
+});
+
+/* ── 01 · services ─────────────────────────────────────────── */
+const DEFAULT_EP = [
+  {name:"TensorBoard", url:"http://localhost:6006"},
+  {name:"JupyterLab",  url:"http://localhost:8888"},
+  {name:"MLflow",      url:"http://localhost:5000"},
+  {name:"Ray",         url:"http://localhost:8265"},
+  {name:"Grafana",     url:"http://localhost:3000"},
+  {name:"Ollama",      url:"http://localhost:11434"}
+];
+let endpoints = [], states = {};
+
+function portOf(u){ try{ const p = new URL(u); return p.port ? ":"+p.port : p.hostname; }catch(_){ return u; } }
+
+function renderProbes(){
+  const g = $("#probeGrid"); g.textContent = "";
+  endpoints.forEach((ep, i) => {
+    const st = states[i] || "idle";
+    const b = el("button", "probe " + st);
+    b.appendChild(el("span", "led " + st));
+    const t = el("div", "probe-txt");
+    t.appendChild(el("div", "probe-name", ep.name || "Unnamed"));
+    t.appendChild(el("div", "probe-port", portOf(ep.url)));
+    b.appendChild(t);
+    b.title = ep.url + (st === "up" ? " — open" : st === "down" ? " — no answer" : "");
+    b.onclick = () => window.open(ep.url, "_blank", "noopener");
+    g.appendChild(b);
+  });
+  const up = Object.values(states).filter(s => s === "up").length;
+  $("#upCount").textContent = up + "/" + endpoints.length;
+  $("#cntConsole").textContent = up + "/" + endpoints.length;
+}
+
+async function probeOne(i){
+  states[i] = "probing"; renderProbes();
+  const ctl = new AbortController();
+  const to = setTimeout(() => ctl.abort(), 2500);
+  try{
+    await fetch(endpoints[i].url, {mode:"no-cors", cache:"no-store", signal:ctl.signal});
+    states[i] = "up";                 // an opaque response still means something answered
+  }catch(_){ states[i] = "down"; }
+  finally{ clearTimeout(to); renderProbes(); }
+}
+const probeAll = () => endpoints.forEach((_, i) => probeOne(i));
+
+function renderEpRows(){
+  const wrap = $("#epRows"); wrap.textContent = "";
+  endpoints.forEach((ep, i) => {
+    const row = el("div", "ep-row");
+    const n = el("input"); n.type="text"; n.value=ep.name; n.placeholder="Name"; n.style.maxWidth="180px";
+    const u = el("input"); u.type="text"; u.value=ep.url;  u.placeholder="http://localhost:0000";
+    const d = el("button", "btn-ghost", "Remove");
+    n.oninput = () => { endpoints[i].name = n.value; saveEp(); };
+    u.oninput = () => { endpoints[i].url  = u.value; saveEp(); };
+    d.onclick = () => { endpoints.splice(i,1); states={}; saveEp(); renderEpRows(); probeAll(); };
+    row.append(n, u, d); wrap.appendChild(row);
+  });
+}
+function saveEp(){ store.set("lab:endpoints", endpoints); renderProbes(); }
+
+$("#btnProbe").onclick  = probeAll;
+$("#btnEditEp").onclick = e => {
+  const box = $("#epEditor"); box.hidden = !box.hidden;
+  e.target.classList.toggle("on", !box.hidden);
+  if(!box.hidden) renderEpRows();
+};
+$("#btnAddEp").onclick = () => { endpoints.push({name:"", url:"http://localhost:"}); saveEp(); renderEpRows(); };
+
+/* ── 02 · verification checks ──────────────────────────────── */
+const CHECKS = [
+  { name:"Host driver clears CUDA 13", tag:"sys", cls:"sys",
+    why:"Do this before pulling anything. PyTorch 2.13 builds against CUDA 13.0, which needs driver 580.65.06+ on Linux. 535 is a CUDA 12.2 driver and fails silently. Install the CUDA toolkit on the host only if you need nvcc — the driver alone is enough for containers.",
+    code:`nvidia-smi --query-gpu=driver_version,name,memory.total --format=csv
+# must read 580.65.06 or newer. If not:
+sudo apt install nvidia-driver-580 && sudo reboot` },
+
+  { name:"Build the training image", tag:"sys", cls:"sys",
+    why:"The base PyTorch image ships a PEP 668 'externally managed' Python, so a bare pip install inside it fails with externally-managed-environment. --break-system-packages gets past that but is discarded with the container, so every later run starts without the packages. Bake them into a layer instead — once, not per run.",
+    code:`# trainer-image/Dockerfile
+FROM {base_image}
+RUN pip install --break-system-packages --no-cache-dir \\
+      "transformers>=4.44" "datasets>=2.20" "safetensors>=0.4" "accelerate>=0.30"
+
+# build it
+docker build -t {image} --build-arg BASE={base_image} \\
+  -f trainer-image/Dockerfile trainer-image` },
+
+  { name:"Container reaches the GPU", tag:"sys", cls:"sys",
+    why:"--ipc=host is not optional. Docker's default 64MB /dev/shm is exhausted by DataLoader workers and the crash reads as a bus error, not a memory error. Note this runs the built image, not the base one.",
+    code:`docker run --gpus all -it --ipc=host \\
+  -e PYTORCH_ALLOC_CONF=expandable_segments:True \\
+  -v $(pwd):/workspace -w /workspace \\
+  {image} bash
+
+# if --ipc=host is unavailable: --shm-size=8g
+# on Windows use forward slashes: -v C:/Users/you/lab:/workspace` },
+
+  { name:"Torch sees the GPU", tag:"pt", cls:"pt",
+    why:"First gate inside the container. If this prints False, nothing below matters.",
+    code:`python -c "import torch; print(torch.__version__, torch.version.cuda, torch.cuda.is_available()); print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU only')"` },
+
+  { name:"TensorFlow sees the GPU", tag:"tf", cls:"tf",
+    why:"An empty device list is usually a cuDNN version mismatch, not a broken install.",
+    code:`python -c "import tensorflow as tf; print(tf.__version__); print(tf.config.list_physical_devices('GPU'))"` },
+
+  { name:"Live GPU telemetry", tag:"sys", cls:"sys",
+    why:"Keep this in a second terminal during every run. Utilization below ~85% means the input pipeline is starving the GPU, not that the model is small. <b>Use it for utilization, not for memory.</b> PyTorch's caching allocator takes memory from the card and never gives it back, so nvidia-smi shows a flat pinned number that says nothing about what your code is actually holding — it is the high-water mark of the allocator, not of your tensors. (Also: nvidia-smi on Windows rejects -l and -c alongside --query-gpu, so loop it yourself.)",
+    code:`# Linux / macOS
+watch -n1 nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu --format=csv,noheader
+
+# Windows PowerShell — 'watch' does not exist, and -l is rejected here
+while ($true) {
+  nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu --format=csv,noheader
+  Start-Sleep -Seconds 1
+}
+
+# For MEMORY, ask torch instead. These are the two numbers that matter:
+#   max_memory_allocated  the real high-water mark of your tensors
+#   memory_reserved       what the allocator holds - this is what nvidia-smi shows
+python -c "import torch; print(f'allocated {torch.cuda.max_memory_allocated()/2**30:.2f} GiB, reserved {torch.cuda.memory_reserved()/2**30:.2f} GiB')"` },
+
+  { name:"Mixed precision smoke test", tag:"pt", cls:"pt",
+    why:"Confirms autocast and the scaler engage. On the 4070 (Ada) prefer bf16 — it has the same exponent range as fp32, so it does not underflow and needs no scaler at all.",
+    code:`import torch
+from torch.amp import autocast, GradScaler
+
+dev = "cuda"
+m = torch.nn.Linear(512, 512).to(dev)
+opt = torch.optim.AdamW(m.parameters(), lr=1e-3)
+scaler = GradScaler(dev)              # no-op under bf16, required under fp16
+
+x = torch.randn(64, 512, device=dev)
+for step in range(3):
+    opt.zero_grad(set_to_none=True)
+    with autocast(dev, dtype=torch.bfloat16):
+        loss = m(x).square().mean()
+    scaler.scale(loss).backward()
+    scaler.step(opt); scaler.update()
+    print(step, loss.item(), loss.dtype)` },
+
+  { name:"Determinism contract", tag:"pt", cls:"pt",
+    why:"Run before you trust any A/B comparison. Two identical runs that disagree are a harness bug you will otherwise blame on the model.",
+    code:`import os, random, numpy as np, torch
+os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"   # set before CUDA initialises
+
+def pin(seed=0):
+    random.seed(seed); np.random.seed(seed)
+    torch.manual_seed(seed); torch.cuda.manual_seed_all(seed)
+    torch.use_deterministic_algorithms(True)
+    torch.backends.cudnn.benchmark = False
+
+# DataLoader also needs worker_init_fn + generator, or workers reseed independently` },
+
+  { name:"Profile one training step", tag:"pt", cls:"pt",
+    why:"Look at the gap between steps in the trace. That gap is your data loader, and it is the most common bottleneck on a single GPU.",
+    code:`from torch.profiler import profile, schedule, tensorboard_trace_handler, ProfilerActivity
+
+prof = profile(
+    activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA],
+    schedule=schedule(wait=1, warmup=1, active=3, repeat=1),
+    on_trace_ready=tensorboard_trace_handler("./runs/prof"),
+    record_shapes=True, profile_memory=True, with_stack=True,
+)
+with prof:
+    for batch in loader:
+        train_step(batch)
+        prof.step()
+
+# then: tensorboard --logdir ./runs` },
+
+  { name:"Checkpoint / resume contract", tag:"pt", cls:"pt",
+    why:"Saving weights alone is not a checkpoint. Optimizer, scaler, epoch and RNG state must travel together or a resumed run silently diverges from an uninterrupted one.",
+    code:`from safetensors.torch import save_file, load_file
+
+def save(stem, model, opt, scaler, epoch, step):
+    save_file(model.state_dict(), stem + ".safetensors")   # tensors only
+    torch.save({                                           # everything else
+        "opt": opt.state_dict(), "scaler": scaler.state_dict(),
+        "epoch": epoch, "step": step,
+        "rng": torch.get_rng_state(),
+        "cuda_rng": torch.cuda.get_rng_state_all(),
+    }, stem + ".meta.pt")
+
+def load(stem, model, opt, scaler):
+    model.load_state_dict(load_file(stem + ".safetensors"))
+    m = torch.load(stem + ".meta.pt", map_location="cpu", weights_only=False)
+    opt.load_state_dict(m["opt"]); scaler.load_state_dict(m["scaler"])
+    torch.set_rng_state(m["rng"]); torch.cuda.set_rng_state_all(m["cuda_rng"])
+    return m["epoch"], m["step"]
+
+# safetensors holds tensors only — param_groups and step counts cannot go in it.` },
+
+  { name:"Distributed launch", tag:"sys", cls:"sys",
+    why:"Worth running on one GPU. It shakes out rank and world-size handling in your harness before real hardware is involved.",
+    code:`torchrun --standalone --nproc_per_node=1 train.py
+
+# inside train.py:
+#   dist.init_process_group("nccl")
+#   local_rank = int(os.environ["LOCAL_RANK"])
+#   torch.cuda.set_device(local_rank)
+#   model = DDP(model.to(local_rank), device_ids=[local_rank])
+#   sampler = DistributedSampler(ds); sampler.set_epoch(epoch)` }
+];
+
+/** The image tag lives in lab.config.json. These snippets carry a token so the
+ *  page cannot drift from what the backend actually runs. */
+function withImage(text){
+  return text
+    .replace(/\{base_image\}/g, (LAB.baseImage || IMAGE_FALLBACK))
+    .replace(/\{image\}/g, (LAB.image || "homelab/trainer:2.13.0"));
+}
+
+function renderChecks(){
+  const box = $("#checks");
+  box.textContent = "";
+  CHECKS.forEach(c => {
+    c = Object.assign({}, c, { code: withImage(c.code) });
+    const d = el("div", "check");
+    const top = el("div", "check-top");
+    top.appendChild(el("span", "tag " + c.cls, c.tag));
+    top.appendChild(el("span", "check-name", c.name));
+    const btn = el("button", "btn check-tool", "Copy");
+    btn.onclick = () => copy(c.code);
+    top.appendChild(btn);
+    d.append(top, el("div", "prose", c.why), codeBlock(c.code));
+    box.appendChild(d);
+  });
+}
+
+/* ── 03 · run log ──────────────────────────────────────────── */
+let runs = [];
+
+function renderRuns(){
+  const t = $("#logTable"); t.textContent = "";
+  $("#runCount").textContent = runs.length;
+  $("#logEmpty").hidden = runs.length > 0;
+  if(!runs.length) return;
+
+  const head = t.createTHead().insertRow();
+  ["Run","FW","Metric","Time","Note","",""].forEach((h,i) => {
+    const th = document.createElement("th"); th.textContent = h;
+    if(i===4) th.className = "note";
+    head.appendChild(th);
+  });
+  const body = t.createTBody();
+  runs.slice().reverse().forEach(r => {
+    const tr = body.insertRow();
+    tr.insertCell().textContent = r.label;
+    tr.insertCell().appendChild(el("span","tag "+(r.fw==="tf"?"tf":r.fw==="torch"?"pt":"sys"), r.fw));
+    const m = tr.insertCell(); m.className="num"; m.textContent = r.metric || "—";
+    const w = tr.insertCell(); w.className="num"; w.textContent = r.time || "—";
+    const n = tr.insertCell(); n.className="note"; n.textContent = r.note || "";
+    const when = tr.insertCell(); when.className="when"; when.textContent = r.when;
+    const del = el("button","btn-ghost","Delete");
+    del.onclick = () => { runs = runs.filter(x => x.id !== r.id); store.set("lab:runs", runs); renderRuns(); };
+    tr.insertCell().appendChild(del);
+  });
+}
+
+function logRun(r){
+  runs.push(Object.assign({
+    id: Date.now(), fw: "torch", metric: "", time: "", note: "",
+    when: new Date().toLocaleDateString([], {month:"short", day:"numeric"})
+  }, r));
+  store.set("lab:runs", runs);
+  renderRuns();
+  return runs[runs.length - 1];
+}
+
+$("#btnAddRun").onclick = () => {
+  const label = $("#fLabel").value.trim();
+  if(!label){ $("#fLabel").focus(); toast("Give the run a label"); return; }
+  logRun({ label, fw: $("#fFw").value, metric: $("#fMetric").value.trim(),
+           time: $("#fTime").value.trim(), note: $("#fNote").value.trim() });
+  ["#fLabel","#fMetric","#fTime","#fNote"].forEach(s => $(s).value = "");
+  $("#fLabel").focus();
+};
+["#fNote","#fLabel"].forEach(s => $(s).addEventListener("keydown", e => { if(e.key === "Enter") $("#btnAddRun").click(); }));
+$("#btnRunAll").onclick = runAllChecks;
+$("#btnCancel").onclick = async () => {
+  for(const id of [...activeJobs]){
+    try{ await api("/api/job/" + id + "/cancel", "POST"); }
+    catch(e){ term("error: " + e.message, "err"); }
+  }
+};
+$("#btnClearTerm").onclick = () => { $("#term").textContent = ""; };
+$("#btnExport").onclick = () => runs.length ? copy(JSON.stringify(runs, null, 2)) : toast("Nothing to export");
+
+/* ── generic accordion ─────────────────────────────────────── */
+function accordion(opts){
+  const {id, name, sub, meta, done, onToggle, build} = opts;
+  const acc = el("div", "acc" + (done ? " done" : ""));
+  const head = el("button", "acc-head");
+  head.setAttribute("aria-expanded", "false");
+
+  const mark = el("span", "acc-mark", "+");
+  const label = el("span", "acc-label");
+  label.appendChild(el("span", "acc-name", name));
+  label.appendChild(rich("span", "acc-sub", sub));
+  const metaBox = el("span", "acc-meta");
+  if(opts.live) metaBox.appendChild(liveStatus(opts.live));
+  (meta || []).forEach(m => metaBox.appendChild(el("span", "tag " + (m.cls||""), m.t)));
+  head.append(mark, label, metaBox);
+
+  let body = null;
+  head.onclick = () => {
+    const open = acc.classList.toggle("open");
+    head.setAttribute("aria-expanded", open ? "true" : "false");
+    mark.textContent = open ? "\u2212" : "+";
+    if(open && !body){ body = el("div","acc-body"); build(body); acc.appendChild(body); }
+    else if(body) body.hidden = !open;
+  };
+
+  if(onToggle){
+    const cb = el("input"); cb.type = "checkbox"; cb.className = "acc-check"; cb.checked = !!done;
+    cb.title = "Mark complete";
+    cb.onclick = e => { e.stopPropagation(); onToggle(cb.checked); };
+    head.insertBefore(cb, mark);
+  }
+  acc.appendChild(head);
+  return acc;
+}
+
+function section(parent, title, node){
+  parent.appendChild(el("h4", null, title));
+  parent.appendChild(node);
+}
+function list(items, cls){
+  const ul = el("ul", cls);
+  items.forEach(t => ul.appendChild(rich("li", null, t)));
+  return ul;
+}
+
+/* ── 04 · setup gates ──────────────────────────────────────── */
+const GATES = [
+  {
+    phase:"build", time:"45m", name:"Driver clears CUDA 13", check:"driver",
+    sub:"Get the host driver to 580.65.06+ before pulling a single image.",
+    why:"PyTorch 2.13 builds against CUDA 13.0. NVIDIA's cuDNN matrix puts the Linux floor at <b>580.65.06</b> for CUDA 13.x — 525.60.13 is the CUDA 12.x floor. Your briefing says 535, which is a CUDA 12.2 driver; follow it and you land in gate 3's silent failure.",
+    steps:[
+      ["Check what you have. Ada Lovelace (RTX 40xx) is compute capability 8.9 and fully supported.",
+       "nvidia-smi --query-gpu=driver_version,name,compute_cap --format=csv"],
+      ["If below 580, remove the old driver cleanly. A half-removed driver is worse than an old one.",
+       "sudo apt purge '^nvidia-.*' && sudo apt autoremove"],
+      ["Install and reboot. The reboot is required — the kernel module cannot swap under a live X session.",
+       "sudo apt update && sudo apt install nvidia-driver-580\nsudo reboot"],
+      ["Confirm after reboot. The CUDA version in the top-right of nvidia-smi is the <i>maximum</i> the driver supports, not what is installed.",
+       "nvidia-smi"]
+    ],
+    pass:"Driver reads 580.65.06 or higher, and the 4070 is listed with its 12288MiB.",
+    fail:"<b>Module fails to load with Secure Boot on.</b> Either enrol the MOK key when the installer prompts, or disable Secure Boot in BIOS. <b>nouveau still bound:</b> blacklist it in <code>/etc/modprobe.d/</code> and rebuild initramfs with <code>sudo update-initramfs -u</code>."
+  },
+  {
+    phase:"build", time:"40m", name:"Container reaches the GPU", check:"docker-gpu",
+    sub:"Docker plus nvidia-container-toolkit. No CUDA toolkit on the host.",
+    why:"Installing CUDA, cuDNN and PyTorch natively on the host is how home labs rot — C++ dependency conflicts compound and you eventually reinstall the OS. Containerise from day one; it is also what the job looks like.",
+    steps:[
+      ["Install Docker and add yourself to the docker group, then log out and back in so it takes effect.",
+       "sudo apt install docker.io\nsudo usermod -aG docker $USER"],
+      ["Install the NVIDIA container toolkit. This is the piece that lets a container ask the host driver for the GPU.",
+       "curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey \\\n  | sudo gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg\ncurl -s -L https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list \\\n  | sudo tee /etc/apt/sources.list.d/nvidia-container-toolkit.list\nsudo apt update && sudo apt install nvidia-container-toolkit"],
+      ["Wire it into the Docker runtime and restart the daemon. Skipping the restart is the most common miss.",
+       "sudo nvidia-ctk runtime configure --runtime=docker\nsudo systemctl restart docker"],
+      ["Smoke test with a bare CUDA image before touching PyTorch. Isolates plumbing problems from framework problems.",
+       "docker run --rm --gpus all nvidia/cuda:13.0.0-runtime-ubuntu24.04 nvidia-smi"],
+      ["Build the training image. The base ships a PEP 668 Python, so <code>pip install</code> inside a running container fails — and even with <code>--break-system-packages</code> it is discarded when the container exits. Bake the packages into a layer once.",
+       "docker build -t {image} \\\n  --build-arg BASE={base_image} \\\n  -f trainer-image/Dockerfile trainer-image"]
+    ],
+    pass:"nvidia-smi renders from inside the container, and <code>docker run --rm {image} python -c \"import transformers\"</code> succeeds.",
+    fail:"<b>could not select device driver \"\" with capabilities: [[gpu]]</b> — the toolkit is installed but the daemon was not restarted, or <code>nvidia-ctk runtime configure</code> never ran. <b>permission denied on the socket</b> — the docker group change needs a fresh login. <b>externally-managed-environment</b> — you are pip-installing inside a running container instead of building the image; that error is what this gate exists to prevent."
+  },
+  {
+    phase:"build", time:"20m", name:"Shared memory raised", check:"shm",
+    sub:"Docker gives /dev/shm 64MB. DataLoader workers will exhaust it.",
+    why:"PyTorch passes tensors between DataLoader workers through shared memory. The default 64MB is exhausted almost immediately, and the crash surfaces as <code>Bus error</code> or <code>DataLoader worker (pid N) is killed by signal</code> — neither of which says \"out of shared memory\".",
+    steps:[
+      ["Launch your working container with host IPC and the allocator flag set from the start.",
+       "docker run --gpus all -it --ipc=host \\\n  -e PYTORCH_ALLOC_CONF=expandable_segments:True \\\n  -v $(pwd):/workspace -w /workspace \\\n  {image} bash"],
+      ["Verify from inside. If this reads 64M you did not get the flag.",
+       "df -h /dev/shm"],
+      ["Prove it under load — 8 workers moving real tensors is what breaks a 64MB shm.",
+       "python - <<'EOF'\nimport torch\nfrom torch.utils.data import DataLoader, TensorDataset\nds = TensorDataset(torch.randn(20000, 1024))\ndl = DataLoader(ds, batch_size=256, num_workers=8, pin_memory=True)\nfor i, (x,) in enumerate(dl):\n    if i > 40: break\nprint(\"shm survived\", i, \"batches\")\nEOF"]
+    ],
+    pass:"<code>df -h /dev/shm</code> shows several GB and the loop prints without a bus error.",
+    fail:"<b>Bus error (core dumped)</b> — you are still on the default shm. If your platform blocks <code>--ipc=host</code>, use <code>--shm-size=8g</code> instead; both work, the flag differs by environment."
+  },
+  {
+    phase:"fault", time:"60m", name:"Bottleneck reproduced",
+    sub:"Starve the GPU on purpose, then see the starvation in a trace.",
+    why:"This is the fault you will meet most often in production, and the one that looks like nothing is wrong: the job completes, the loss goes down, and you are paying for a card that idles two-thirds of the time. Learning to see it in a trace is the actual skill.",
+    steps:[
+      ["Build the deliberately-bad loader. <b>You do not have to type this</b> — <code>train.py</code> ships it as <code>--fault-pipeline</code>, which is on by default. The fragment shows what that flag sets.",
+       "loader = DataLoader(ds, batch_size=8, shuffle=True,\n                    num_workers=0,      # fault: tokenises on the training thread\n                    pin_memory=False)   # fault: pageable memory blocks the copy"],
+      ["Wrap 5 steps in the profiler and export a trace.",
+       "from torch.profiler import profile, schedule, tensorboard_trace_handler, ProfilerActivity\nwith profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA],\n             schedule=schedule(wait=1, warmup=1, active=3),\n             on_trace_ready=tensorboard_trace_handler(\"./runs/slow\"),\n             record_shapes=True, with_stack=True) as prof:\n    for i, b in enumerate(loader):\n        train_step(b); prof.step()\n        if i > 5: break"],
+      ["Watch utilization live in a second terminal while it runs. Sample fast — a 1s average hides the gaps. <code>dmon</code> is Linux-only; on Windows loop <code>--query-gpu</code> instead.",
+       "# Linux\nnvidia-smi dmon -s u -d 1\n\n# Windows PowerShell\nwhile ($true) { nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader; Start-Sleep -Seconds 1 }"],
+      ["Open the trace and read the CUDA row. You are looking for whitespace between kernel blocks, and for <code>cudaMemcpyAsync</code> that is not actually async because the source was pageable.",
+       "tensorboard --logdir ./runs\n# or drop the .json.gz straight into chrome://tracing"]
+    ],
+    pass:"Utilization sits around 20–30% and the trace shows wide gaps between kernels, with the CPU row busy during those gaps.",
+    fail:"If utilization is already high, your batch is too large to expose the stall — drop batch size to 4 and lengthen the sequence so per-batch CPU work dominates."
+  },
+  {
+    phase:"fault", time:"45m", name:"Underflow reproduced",
+    sub:"fp16 autocast with no GradScaler, and watch the loss die quietly.",
+    why:"fp16 carries about 5 exponent bits. Gradients smaller than roughly 6e-8 flush to zero, and once enough do the update collapses. Nothing raises. You get NaN or a flat loss and no traceback, which is why people misdiagnose it as a bad learning rate.",
+    steps:[
+      ["Force fp16 and omit the scaler entirely. Again, <code>train.py --fault-precision</code> is on by default; this is what it does.",
+       "with torch.autocast(\"cuda\", dtype=torch.float16):   # fault: fp16, not bf16\n    loss = model(**batch).loss\nloss.backward()        # fault: no scaler.scale()\noptimizer.step()       # fault: no scaler.step()"],
+      ["Instrument the gradient norm every step so you can see the mechanism, not just the symptom.",
+       "gn = torch.nn.utils.clip_grad_norm_(model.parameters(), float(\"inf\"))\nprint(f\"step {step:3d}  loss {loss.item():.4f}  grad_norm {gn:.3e}\")"],
+      ["Run 100 steps and read the grad_norm column. It trends toward zero, or spikes to inf, before the loss reports NaN.", ""],
+      ["Confirm the diagnosis rather than assuming it: rerun with <code>--dtype bf16</code> and nothing else changed. If it trains, it was underflow — bf16 carries fp32's exponent range. <code>--dtype</code> overrides the fault, so this is a clean single-variable test.",
+       "python train.py --steps 100 --dtype bf16 --log bf16.jsonl"]
+    ],
+    pass:"Loss reaches NaN or flatlines within a few dozen steps, grad_norm collapses first, and the bf16 rerun trains cleanly.",
+    fail:"If fp16 trains fine, your gradients are large enough to survive — lower the learning rate or use a longer sequence so the small-gradient tail grows."
+  },
+  {
+    phase:"fix", time:"45m", name:"Pipeline saturated",
+    sub:"Workers, pinning and non-blocking transfer. Target sustained 90%.",
+    why:"Three settings do nearly all the work. Workers move tokenisation off the training thread; pinned memory lets the copy engine DMA without staging through pageable memory; <code>non_blocking=True</code> lets that copy overlap with compute instead of serialising.",
+    steps:[
+      ["Fix the loader — or just pass <code>--fix-pipeline</code>. persistent_workers matters at small dataset sizes, where respawning between epochs costs more than the epoch.",
+       "loader = DataLoader(ds, batch_size=8, shuffle=True,\n                    num_workers=4, pin_memory=True,\n                    persistent_workers=True, prefetch_factor=4)"],
+      ["Make the transfer asynchronous at the call site. pin_memory alone does nothing if you copy blocking.",
+       "batch = {k: v.to(\"cuda\", non_blocking=True) for k, v in batch.items()}"],
+      ["Tokenise once, ahead of time. This is the single largest win and the one people skip.",
+       "ds = ds.map(tok_fn, batched=True, num_proc=4,\n            remove_columns=[\"text\"])   # cached to disk, not redone per epoch"],
+      ["Sweep num_workers rather than guessing. More is not better — past your physical core count they contend. On Windows, note that DataLoader workers use spawn rather than fork, so each one re-imports your module; keep the count lower than you would on Linux.",
+       "for w in (0, 2, 4, 8):\n    # rebuild loader with num_workers=w, time 50 steps, print throughput"]
+    ],
+    pass:"Sustained utilization above 90% while sampling nvidia-smi, and the new trace shows kernels butted together with no whitespace.",
+    fail:"<b>Stuck near 60%?</b> The model may be too small to saturate — check whether the gap moved from the loader to kernel launch overhead, which <code>torch.compile</code> fixes and more workers do not."
+  },
+  {
+    phase:"fix", time:"30m", name:"Throughput target",
+    sub:"100 batches under 15s wall-clock, measured honestly.",
+    why:"CUDA is asynchronous, so a naive <code>time.time()</code> around the loop measures how fast Python queued work, not how fast the GPU finished it. Every throughput number you report needs a synchronize and a discarded warmup, or it is fiction.",
+    steps:[
+      ["Warm up first. The first steps pay for cuDNN autotuning, allocator growth and any compile.",
+       "for i, b in enumerate(loader):\n    train_step(b)\n    if i >= 10: break"],
+      ["Then time the steady state with explicit synchronisation on both ends.",
+       "import time\ntorch.cuda.synchronize(); t0 = time.perf_counter()\nfor i, b in enumerate(loader):\n    train_step(b)\n    if i >= 99: break\ntorch.cuda.synchronize()\ndt = time.perf_counter() - t0\nprint(f\"100 batches in {dt:.2f}s  |  {100/dt:.1f} it/s\")"],
+      ["Record peak memory in the same run — throughput without a memory number is not a usable result. Use torch, not nvidia-smi: the allocator never returns memory to the driver, so nvidia-smi reports a flat pinned number that reflects the allocator's appetite rather than your tensors.",
+       "print(f\"allocated {torch.cuda.max_memory_allocated()/2**30:.2f} GiB\")\nprint(f\"reserved  {torch.cuda.memory_reserved()/2**30:.2f} GiB\")   # what nvidia-smi sees\ntorch.cuda.reset_peak_memory_stats()"],
+      ["Log the number in module 03 with the settings that produced it. A number without its configuration is noise.", ""]
+    ],
+    pass:"Under 15s for 100 batches, reproducible within ~5% across three runs.",
+    fail:"<b>Wild variance between runs?</b> Something else is using the card — check <code>nvidia-smi</code> for a stray process, and confirm the GPU is not thermally throttling via <code>nvidia-smi -q -d PERFORMANCE</code>."
+  },
+  {
+    phase:"fix", time:"30m", name:"Loss stable",
+    sub:"100 steps, decreasing, zero NaN.",
+    why:"Two valid fixes exist and the choice is worth understanding. fp16 plus GradScaler is what you will meet in existing codebases; bf16 with no scaler is what you should write on Ada or newer, because it removes the failure mode instead of managing it.",
+    steps:[
+      ["Option A — keep fp16, add the scaler: <code>--dtype fp16 --fix-precision</code>. Note the order: scale, backward, step, update.",
+       "scaler = torch.amp.GradScaler(\"cuda\")\nwith torch.autocast(\"cuda\", dtype=torch.float16):\n    loss = model(**batch).loss\nscaler.scale(loss).backward()\nscaler.unscale_(optimizer)                       # before clipping, not after\ntorch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)\nscaler.step(optimizer); scaler.update()"],
+      ["Option B — switch to bf16 and drop the scaler: <code>--fix-all</code>. Preferred on your card.",
+       "with torch.autocast(\"cuda\", dtype=torch.bfloat16):\n    loss = model(**batch).loss\nloss.backward()\ntorch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)\noptimizer.step()"],
+      ["Assert rather than eyeball. A harness that prints NaN is worse than one that stops on it.",
+       "if not torch.isfinite(loss):\n    raise RuntimeError(f\"non-finite loss at step {step}\")"],
+      ["Run both options and log them side by side. Compare final loss, wall-clock and peak memory.", ""]
+    ],
+    pass:"100 steps, monotonically decreasing on a moving average, no non-finite loss, and you can state which option you chose and why.",
+    fail:"<b>Still NaN under fp16 with a scaler?</b> That is genuine divergence, not underflow — lower the learning rate or add warmup. The scaler fixes underflow, not a bad schedule."
+  },
+  {
+    phase:"fix", time:"60m", name:"Resume is bit-exact",
+    sub:"Kill it at step 100, reload, and match an uninterrupted run.",
+    why:"The hardest gate and the one that separates a harness engineer from someone who has trained a model. Weights are the easy part. Optimizer moments, scaler scale, epoch, and RNG state all have to travel — miss the RNG and dropout plus shuffling diverge, producing a run that looks fine and is not reproducible.",
+    steps:[
+      ["Save in two parts. safetensors takes tensors; everything else takes torch.save. The briefing is wrong to put all of it in safetensors — param_groups and integer step counts are not tensors.",
+       "from safetensors.torch import save_file\nsave_file(model.state_dict(), \"ckpt.safetensors\")\ntorch.save({\"opt\": opt.state_dict(), \"scaler\": scaler.state_dict(),\n            \"step\": step, \"epoch\": epoch,\n            \"rng\": torch.get_rng_state(),\n            \"cuda_rng\": torch.cuda.get_rng_state_all(),\n            \"py_rng\": random.getstate()},\n           \"ckpt.meta.pt\")"],
+      ["Establish the reference: one uninterrupted run, logging loss at every step, saved to disk.",
+       "python train.py --steps 110 --log ref.jsonl"],
+      ["Now the interrupted run. Checkpoint at 100, exit the process entirely — do not just reload in memory, that hides state you forgot to save.",
+       "python train.py --steps 100 --save ckpt\npython train.py --resume ckpt --steps 110 --log resumed.jsonl"],
+      ["Note what the resume prints about realigning the data order. A resumed run starts its loader at batch 0 while its step counter starts at 100, so without fast-forwarding, step 100 sees the batch step 0 saw and the curves cannot match however correct your checkpoint is. This is the subtlety the gate exists to teach.", ""],
+      ["Diff steps 101–110. This is the assertion that matters.",
+       "import json\nref = [json.loads(l)[\"loss\"] for l in open(\"ref.jsonl\")][100:]\nres = [json.loads(l)[\"loss\"] for l in open(\"resumed.jsonl\")]\nworst = max(abs(a-b) for a, b in zip(ref, res))\nprint(f\"max divergence {worst:.2e}\")\nassert worst < 1e-6, \"resume is not faithful\""]
+    ],
+    pass:"Max divergence under 1e-6 across ten post-resume steps, and <code>check_resume.py</code> exits zero.",
+    fail:"<b>Diverges immediately?</b> RNG state is missing or the DataLoader reseeded — a shuffled loader needs its generator restored too. <b>Diverges slowly?</b> Optimizer moments were not restored; check that <code>opt.state_dict()</code> loaded before the first step, not after."
+  }
+];
+
+let gatesDone = {};
+
+function renderGates(){
+  const box = $("#gates"); box.textContent = "";
+  GATES.forEach((g, i) => {
+    box.appendChild(accordion({
+      name: g.name, sub: g.sub, done: !!gatesDone[i],
+      meta: [{t:g.phase, cls:g.phase === "fault" ? "amber" : ""}, {t:g.time}],
+      live: g.check && LAB.on ? g.check : null,
+      onToggle: v => { gatesDone[i] = v; store.set("lab:gates", gatesDone);
+                       renderGates(); if(LAB.on) renderNext(); },
+      build: body => {
+        if(g.check && LAB.on) body.appendChild(evidenceFor(g.check));
+        body.appendChild(el("h4", null, "Why this gate"));
+        body.appendChild(rich("p", "prose", g.why));
+        body.appendChild(el("h4", null, "Walkthrough"));
+        const ol = el("ul", "steps");
+        g.steps.forEach(([txt, code]) => {
+          const li = rich("li", null, withImage(txt));
+          if(code) li.appendChild(codeBlock(withImage(code)));
+          ol.appendChild(li);
+        });
+        body.appendChild(ol);
+        body.appendChild(el("h4", null, "Result"));
+        const pf = el("div","pf");
+        const p = el("div","pass"); p.appendChild(el("div","lbl","Pass condition")); p.appendChild(rich("div","prose",withImage(g.pass)));
+        const f = el("div","fail"); f.appendChild(el("div","lbl","If it fails")); f.appendChild(rich("div","prose",withImage(g.fail)));
+        pf.append(p, f); body.appendChild(pf);
+      }
+    }));
+  });
+  const n = Object.values(gatesDone).filter(Boolean).length;
+  $("#cntSetup").textContent = n + "/" + GATES.length;
+  const left = GATES.filter((_, i) => !gatesDone[i]).reduce((s, g) => s + parseInt(g.time), 0);
+  $("#gateHead").textContent = n + "/" + GATES.length + (left ? " · ~" + Math.round(left/60*10)/10 + "h left" : " · complete");
+}
+
+/* ── 05 · business scenarios ───────────────────────────────── */
+const SCENARIOS = [
+  {
+    sector:"Customer ops", level:"warm-up", time:"3h",
+    name:"Ticket triage classifier",
+    sub:"Route 40k support tickets a month into eight queues, with a confidence floor.",
+    ask:"We're routing every ticket by hand and the queue is 30 hours behind. Can we auto-route the obvious ones and only escalate what the model is unsure about? Billing questions absolutely cannot land in the security queue.",
+    who:"Director of Support",
+    build:"Fine-tune a small encoder on labelled tickets. The modelling is trivial; the harness is the job. Classes are wildly imbalanced — 60% of tickets are password resets and 2% are security escalations — so headline accuracy is a trap. A model that predicts \"password reset\" for everything scores 60% and is worthless.",
+    lesson:"Aggregate metrics hide the failures that matter to the business. Build evaluation around the segments the stakeholder actually named, and report the worst one.",
+    steps:[
+      "Split by <b>time</b>, not randomly. Tickets cluster around incidents; a random split leaks tomorrow's outage into training and inflates every number you report.",
+      "Train with a class-weighted loss or a balanced sampler. Log per-class recall from step one — not just loss.",
+      "Report macro-F1 and the per-class confusion matrix. Aggregate accuracy goes in the appendix, if anywhere.",
+      "Calibrate the confidence threshold against the routing cost: sweep it and plot auto-routed volume against security-queue recall. That curve is what the stakeholder decides on.",
+      "Add an abstain path. Below threshold, the ticket goes to a human — coverage is a deliverable, not a failure."
+    ],
+    accept:[
+      "Macro-F1 reported alongside per-class recall for all eight queues.",
+      "Security-class recall above the floor the stakeholder set, at the chosen threshold.",
+      "A threshold-vs-coverage curve, so the business can pick its own operating point.",
+      "The full eval runs in under two minutes so it can sit in CI."
+    ]
+  },
+  {
+    sector:"ML platform", level:"core", time:"4h",
+    name:"Nightly regression gate",
+    sub:"Block a checkpoint from reaching staging if it regresses against the incumbent.",
+    ask:"Three teams push checkpoints to the registry and we've shipped two regressions this quarter that nobody caught until customers complained. I want a gate that says yes or no before anything reaches staging.",
+    who:"Head of ML Platform",
+    build:"A harness that loads the candidate and the incumbent, runs both over a pinned eval set, and exits non-zero on regression. This is the single most representative harness-engineering task there is — and the hard part is not the comparison, it is making the comparison trustworthy enough that people don't route around it.",
+    lesson:"A flaky gate gets disabled within two weeks. Determinism is not academic here — it is what buys the gate its authority.",
+    steps:[
+      "Pin the eval set by content hash and record the hash in the report. \"The eval set changed\" must never be an available excuse.",
+      "Apply the full determinism contract from module 02, check 7. Then prove it: run the same checkpoint twice and assert the scores are identical.",
+      "Set the regression tolerance from measured run-to-run noise, not from a round number. Run the incumbent five times, take the spread, set the threshold outside it.",
+      "Emit a machine-readable report — metric deltas, git SHA, data hash, driver and framework versions, wall-clock — and exit non-zero on regression.",
+      "Segment the verdict. A model that gains a point overall while losing four on your enterprise tier should fail, and only a segmented gate catches that."
+    ],
+    accept:[
+      "Same checkpoint twice produces byte-identical scores.",
+      "Tolerance is justified by a measured noise distribution, not asserted.",
+      "Exit code drives the pipeline; the JSON report is attached as a build artifact.",
+      "A deliberately-degraded checkpoint is caught — test the gate by breaking something on purpose."
+    ]
+  },
+  {
+    sector:"Infra / finance", level:"core", time:"3h",
+    name:"Capacity sizing before launch",
+    sub:"Answer whether this serves on one GPU or four, with numbers behind it.",
+    ask:"Finance needs the serving budget by Thursday. Can we run this on a single GPU or do we need four? And what's the cost per million requests at our p99 latency target?",
+    who:"VP Engineering",
+    build:"A throughput and memory sweep that produces a defensible table. The trap is measurement: <code>nvidia-smi</code> reports what PyTorch's caching allocator has reserved, not what your model needs, so sizing from it overstates requirements — sometimes enough to buy hardware you don't need.",
+    lesson:"Measure with <code>torch.cuda.max_memory_allocated()</code>, report percentiles rather than means, and always quote headroom. A capacity number without a p99 is a guess with a decimal point.",
+    steps:[
+      "Sweep batch size in powers of two until OOM. Record throughput, p50/p95/p99 latency and peak allocated memory at each point.",
+      "Reset the peak counter between configurations or every reading after the first is contaminated.",
+      "Separate the two questions: memory decides whether it <i>fits</i>, latency decides whether it <i>ships</i>. They usually disagree about the right batch size.",
+      "Convert to money: requests/sec per GPU against your instance's hourly rate gives cost per million. That is the number Finance can act on.",
+      "State headroom explicitly. Sizing at 98% of VRAM means the first unusual input pages you into an OOM at 3am."
+    ],
+    accept:[
+      "A table of batch size against throughput, p50/p95/p99 latency, and peak allocated memory.",
+      "A recommendation with stated headroom and the assumption it rests on.",
+      "Cost per million requests, with the instance rate shown.",
+      "Peak memory measured via torch APIs, with the nvidia-smi discrepancy noted."
+    ]
+  },
+  {
+    sector:"Enterprise modernization", level:"stretch", time:"4h",
+    name:"TensorFlow parity migration",
+    sub:"Port a production TF model to PyTorch without silent numerical drift.",
+    ask:"The churn model has been in production for three years, the team that wrote it is gone, and it's TensorFlow. We want it in PyTorch like everything else — but it drives retention offers, so it cannot start behaving differently on the quiet.",
+    who:"Director of Data Science",
+    build:"A parity harness that runs both models over identical inputs and bounds the difference. This is where the briefing's 15% TensorFlow allocation earns out: you never write TF training code, you read TF well enough to reproduce it and prove equivalence. Keras 3 with the torch backend is the bridge.",
+    lesson:"Loading both frameworks in one process makes them fight for VRAM — each grabs everything on init. Pinning both is the practical skill, and it is the briefing's failure mode #5.",
+    steps:[
+      "Pin memory for both <b>before</b> any tensor exists, or the second framework to initialise dies.",
+      "Export a fixed input batch to disk — real production rows, including the ugly ones. Both models read the same file.",
+      "Compare layer by layer, not just at the output. When outputs disagree, a final-layer diff tells you nothing about where it started.",
+      "Set the tolerance deliberately. fp32 differences around 1e-6 are kernel ordering; 1e-2 is a real behavioural change. Write down which you accepted and why.",
+      "Test the tails hardest — nulls, out-of-vocabulary categories, extreme values. Parity on the median row is easy and proves little."
+    ],
+    accept:[
+      "Max absolute output difference under a documented tolerance across 1,000 production rows.",
+      "Both frameworks co-resident in one process without OOM.",
+      "A layer-wise diff table isolating where any divergence begins.",
+      "Edge cases enumerated and passing, not just the happy path."
+    ],
+    code:["Pin both frameworks before any tensor exists",
+      "import torch, tensorflow as tf\n\n# TensorFlow first — it is the greedier of the two\nfor g in tf.config.list_physical_devices(\"GPU\"):\n    tf.config.experimental.set_memory_growth(g, True)\n\n# then cap PyTorch\ntorch.cuda.set_per_process_memory_fraction(0.4)"]
+  },
+  {
+    sector:"Cost optimization", level:"stretch", time:"3h",
+    name:"Spot preemption resilience",
+    sub:"Survive a kill signal mid-training and resume without losing the day.",
+    ask:"Spot instances would cut our training bill by two thirds, but last time we tried it a job died at hour nine and we started over. Make interruption survivable and I'll approve the migration.",
+    who:"Infrastructure Lead",
+    build:"Gate 9's checkpoint contract, made adversarial. Cloud providers give roughly a two-minute warning via SIGTERM before reclaiming a spot instance, so the harness has to catch the signal, finish the current step, flush a checkpoint, and exit cleanly — inside that window.",
+    lesson:"Checkpointing is a latency budget, not just a correctness problem. A synchronous save that takes three minutes is useless when you have two, and saving every step to be safe can cost more throughput than the preemptions do.",
+    steps:[
+      "Install a SIGTERM handler that sets a flag. Do not save from inside the handler — you will corrupt a checkpoint by writing mid-step.",
+      "Check the flag at the top of each step; if set, save and exit zero. Exit code matters, since orchestrators retry on non-zero.",
+      "Time the save. If it exceeds a third of your eviction window, move to asynchronous checkpointing.",
+      "Test adversarially: <code>kill -TERM</code> at a random step, five times, and verify each resume.",
+      "Tune the interval against real numbers — expected work lost is roughly half the interval times the preemption rate. Compare that against the throughput the saves cost you."
+    ],
+    accept:[
+      "SIGTERM at any step produces a valid checkpoint and a clean exit.",
+      "Resumed loss curve matches the uninterrupted reference to 1e-6.",
+      "Checkpoint write completes well inside the eviction window, measured not assumed.",
+      "Checkpoint interval justified by an expected-loss calculation."
+    ],
+    code:["Signal handler and the step-boundary check",
+      "import signal, sys\n\n_stop = False\ndef _on_term(signum, frame):\n    global _stop\n    _stop = True                      # set a flag only; never save in a handler\nsignal.signal(signal.SIGTERM, _on_term)\n\nfor step, batch in enumerate(loader):\n    if _stop:\n        save_checkpoint(step)\n        print(f\"preempted at {step}, checkpoint flushed\")\n        sys.exit(0)                   # zero: this is expected, not a failure\n    train_step(batch)"]
+  },
+  {
+    sector:"Harness engineering", level:"core", time:"3h",
+    name:"Harness efficiency gate",
+    sub:"Catch the release that holds accuracy and doubles the bill.",
+    ask:"We ship harness changes twice a week and the agent feels slower and pricier than it did a month ago, but the eval dashboard says we're flat. Either the dashboard is wrong or I'm imagining it.",
+    who:"Engineering Manager",
+    build:"A gate that scores a candidate harness against the incumbent on the same task suite, for <b>both</b> effectiveness and efficiency. This is the scenario closest to harness engineering as a day job. Ben Sghaier et al. held the model fixed and varied only the harness across 35 sequential releases of Qwen Code CLI, scored on 50 stratified SWE-bench Verified tasks, and found no statistically significant improvement in resolve rate — while cost per task grew. The manager is not imagining it; the dashboard is measuring the wrong thing.",
+    lesson:"Two measurements with completely different noise characteristics. Resolve rate on ~50 tasks is noisy enough that a two-task swing looks like progress and isn't, so it needs a paired significance test. Token and tool-call cost is far lower variance and almost nobody gates on it — which is exactly why cost regressions ship.",
+    steps:[
+      "Score both harnesses on the <b>same</b> task ids. The tests are paired; unpaired rates at this sample size cannot resolve the differences you care about.",
+      "Use McNemar on the discordant pairs rather than comparing two percentages. Tasks both harnesses agree on carry no information about which is better, and including them buries the signal.",
+      "Report resolve rate with a Wilson confidence interval, not a bare number. If the intervals overlap heavily, you have not measured an improvement.",
+      "Compare cost only across tasks <b>both</b> harnesses solved. Comparing cost on tasks only one solved confounds difficulty with efficiency.",
+      "Use medians for cost. Per-task token spend is heavy-tailed and one runaway trajectory drags a mean anywhere you like.",
+      "Fail the build on an efficiency regression even when accuracy holds. That single rule is the whole point of the scenario."
+    ],
+    accept:[
+      "Resolve rate reported with a confidence interval and a paired p-value.",
+      "Cost compared per-task across the both-solved subset, as medians with a bootstrap interval.",
+      "A flat-accuracy, double-cost candidate is blocked; a genuine gain at equal cost passes.",
+      "A capability gain that genuinely costs more is surfaced as a trade to decide, not silently blocked."
+    ]
+  },
+  {
+    sector:"Eval infrastructure", level:"core", time:"2h",
+    name:"Audit the judge",
+    sub:"Before trusting a gate, measure the thing doing the scoring.",
+    ask:"We switched the eval to LLM-graded because the rubric got too fuzzy for exact match. Scores went up across the board. Is that real?",
+    who:"Staff Engineer",
+    build:"Four cheap measurements on scores you have already collected: does the judge agree with itself on repeats, can it separate known-good from deliberately-broken outputs, does it prefer whichever candidate is shown first, and does score track length. No model calls — it audits a log.",
+    lesson:"The moment a harness scores with a model rather than a compiler, the judge joins your trust boundary and usually nobody audits it. The recursive-self-improvement literature is consistent on where that ends: systems grounded in formal verifiers improve stably, while unchecked LLM-as-judge setups drift, because whatever is optimising against the judge finds its blind spots faster than you do.",
+    steps:[
+      "Score the same output five times. The spread is your noise floor, and any gate threshold tighter than it produces flaky failures you will blame on the model.",
+      "Keep a handful of known-good and deliberately-broken outputs as anchors. If the worst acceptable output scores below the best broken one, the judge is measuring style.",
+      "Run pairwise comparisons in both orders. Position preference is the most common way an LLM judge is quietly a coin flip.",
+      "Correlate score against output length. Strong positive correlation means padding is a cheaper win than being right — and padding is what will get optimised.",
+      "Re-run the audit whenever the judge model or the rubric changes. A judge that passed last quarter is not evidence about this one."
+    ],
+    accept:[
+      "Within-item spread measured, and the gate tolerance set outside it.",
+      "Anchors separate with a stated margin.",
+      "Position preference not significant, or both orders averaged.",
+      "Length correlation below a documented limit."
+    ]
+  },
+  {
+    sector:"Applied ML", level:"core", time:"3h",
+    name:"Fine-tune and prove it",
+    sub:"LoRA against full against head-only, judged on held-out text, not on training loss.",
+    ask:"Everyone says fine-tune it. Fine. On what budget, with which method, and how will we know it actually got better rather than just memorising the training set?",
+    who:"Tech Lead",
+    build:"A real fine-tune with the parts that make it a fine-tune rather than a loop: a held-out validation split, warmup and decay on the learning rate, gradient accumulation so a 12GB card gets a usable effective batch, early stopping with a minimum delta, and a before/after perplexity number on text the model never trained on. Three methods on the same task so the trade is visible. LoRA is written out by hand — about forty lines — because a harness engineer who has read them can reason about memory and serving in a way that importing peft does not teach.",
+    lesson:"A run that reports only its falling training loss has told you nothing: loss falls on the data you trained on by construction. The only number that means anything is on data the model has not seen. The second habit is ranking on cost as well as quality — a config that wins by 0.4% perplexity and costs three times the VRAM is usually not the one to ship.",
+    steps:[
+      "Run the head-only baseline first. It is cheap, it sometimes wins, and without it you cannot tell whether LoRA earned its complexity.",
+      "Check the LR plan before training. <code>--plan</code> prints the rate at step 0, at the end of warmup, and at the end — constant LR with no warmup is the most common reason a small fine-tune diverges in its first minute.",
+      "Watch <b>validation</b> perplexity, not training loss. They diverge, and the gap between them is the overfitting you are meant to catch.",
+      "Compare VRAM and wall-clock beside perplexity. LoRA's argument is not that it is more accurate; it is that it is nearly as good for a fraction of the memory.",
+      "Diverge it deliberately with <code>--lr 1e-2 --schedule constant</code>. Seeing validation climb while training loss falls is the clearest lesson available here.",
+      "For the sweep, measure the seed-noise floor before reading the ranking. Repeat one configuration three times; if the spread exceeds the gap between your top two, the ranking is noise."
+    ],
+    accept:[
+      "Held-out perplexity reported before and after, for all three methods.",
+      "Trainable parameter count, peak VRAM and wall-clock beside each result.",
+      "A deliberate divergence run, with validation rising while training loss falls.",
+      "A sweep that names no winner when the gap sits inside the measured noise floor."
+    ]
+  },
+  {
+    sector:"Interpretability", level:"stretch", time:"4h",
+    name:"Neuron surgery",
+    sub:"Localise a failure mode to specific neurons, edit them, and measure what else broke.",
+    ask:"The model gets stuck repeating itself on long list prompts. Is that something in the weights we can actually find and fix, or do we just add a repetition penalty and move on?",
+    who:"Applied Research Lead",
+    build:"The full mechanistic loop at a scale that fits your hardware: capture MLP activations, rank neurons by contrastive difference, edit the top ones, and measure both the target behaviour and the collateral damage. Runs on <b>gpt2</b> — 124M, about 500MB, CPU is fine — so it works before the CUDA container exists. The techniques are identical at 7B; only the wall-clock changes.",
+    lesson:"Two habits separate this from cargo-culting. First, filter infrastructure neurons with a third, unrelated prompt set — without it your circuit is mostly neurons that fire for any text at all. Second, never report a behavioural drop without a held-out quality number beside it. Neurons are polysemantic, so the one driving your target is carrying other work too, and a 30% quality regression ships very easily as an interpretability result.",
+    steps:[
+      "Match your positive and negative prompts on <b>surface form</b> — same register, same length. If the positives are long enumerations and the negatives are short questions, attribution finds \"length\" and you will never notice.",
+      "Capture at the last token position. That is the activation actually driving the next prediction, and therefore the thing worth attributing.",
+      "Run attribution twice: once without a control set and once with. Diff the circuits. The neurons that drop out are the plumbing, and seeing them go is the point of the exercise.",
+      "Check the concentration number before editing. If the top 0.1% of neurons carries only a percent or two of the contrast, the behaviour is distributed and no small edit will move it.",
+      "Sweep alpha across all four operations — strip, suppress, baseline, amplify — rather than trying one. The shape of the curve tells you whether you found a real knob or a coincidence.",
+      "Edit the same number of <b>random</b> neurons as a control. If random edits move the behaviour nearly as much, you localised nothing.",
+      "Report perplexity on held-out text every single time, next to the behavioural number. An edit is not a result until you know what it cost."
+    ],
+    accept:[
+      "Circuits compared with and without control filtering, and the difference explained.",
+      "An alpha sweep, not a single point.",
+      "A random-neuron control run showing a materially smaller effect.",
+      "Held-out perplexity reported beside every behavioural number, with a stated tolerance.",
+      "An honest verdict, including <b>collateral damage</b> or <b>no effect</b> when that is what happened."
+    ]
+  },
+  {
+    sector:"On-call / SRE", level:"hardest", time:"4h",
+    name:"OOM postmortem",
+    sub:"A nightly job that ran for six weeks starts dying with 3GB free.",
+    ask:"The nightly retrain has run clean since March. Since Tuesday it dies about eight hours in with a CUDA OOM — but the dashboard shows three gigs free when it happens. Nothing was deployed. I need to know why before tonight's run.",
+    who:"On-call rotation",
+    build:"Distinguish fragmentation from a leak, using memory history rather than intuition. Both present as \"OOM with free memory\"; the fixes are unrelated, and guessing wrong costs you the night. Fragmentation means the free memory exists but not as one contiguous block — usually triggered by variable-length inputs producing an ever-changing pattern of allocation sizes.",
+    lesson:"\"Nothing was deployed\" usually means the <i>data</i> changed. A leak grows monotonically; fragmentation plateaus in total but degrades in largest-free-block. The snapshot tells you which in about a minute, and the guess costs hours.",
+    steps:[
+      "Reproduce with variable-length sequences rather than fixed ones. Uniform shapes rarely fragment; that is why it ran clean for six weeks.",
+      "Record memory history and dump a snapshot at the failure point.",
+      "Read it at <a href=\"https://docs.pytorch.org/memory_viz\" target=\"_blank\" rel=\"noopener\">pytorch.org/memory_viz</a>. Sawtooth with rising floor is a leak; stable total with shrinking largest free block is fragmentation.",
+      "For fragmentation, set <code>PYTORCH_ALLOC_CONF=expandable_segments:True</code> — the allocator grows segments virtually instead of stranding fixed blocks. For a leak, find the tensor still referenced, usually a loss or metric accumulated without <code>.detach()</code>.",
+      "Write the postmortem: trigger, mechanism, fix, and the detection that would have caught it earlier. The last line is the deliverable — an OOM that recurs undetected is the same incident twice."
+    ],
+    accept:[
+      "Root cause named from snapshot evidence, not inference.",
+      "Fix verified past three times the previous failure point.",
+      "A memory ceiling assertion added to CI so it fails loudly next time.",
+      "Postmortem states trigger, mechanism, fix and detection gap."
+    ],
+    code:["Capture a snapshot at the moment of failure",
+      "import torch, pickle\ntorch.cuda.memory._record_memory_history(max_entries=100_000)\n\ntry:\n    train()\nexcept torch.cuda.OutOfMemoryError:\n    snap = torch.cuda.memory._snapshot()\n    with open(\"oom.pickle\", \"wb\") as f:\n        pickle.dump(snap, f)\n    print(torch.cuda.memory_summary())   # allocated vs reserved is the tell\n    raise\n\n# reserved >> allocated  =>  fragmentation, not a leak"]
+  }
+];
+
+let scenDone = {};
+
+function renderScenarios(){
+  const box = $("#scenarios"); box.textContent = "";
+  SCENARIOS.forEach((s, i) => {
+    box.appendChild(accordion({
+      name: s.name, sub: s.sub, done: !!scenDone[i],
+      meta: [{t:s.sector}, {t:s.level, cls:s.level === "hardest" ? "amber" : ""}, {t:s.time}],
+      onToggle: v => { scenDone[i] = v; store.set("lab:scen", scenDone);
+                       renderScenarios(); if(LAB.on) renderNext(); },
+      build: body => {
+        const q = rich("div", "ask", s.ask);
+        q.appendChild(el("span", "who", s.who));
+        body.appendChild(q);
+
+        body.appendChild(el("h4", null, "What you build"));
+        body.appendChild(rich("p", "prose", s.build));
+
+        body.appendChild(el("h4", null, "The harness lesson"));
+        body.appendChild(rich("p", "prose", s.lesson));
+
+        body.appendChild(el("h4", null, "How to execute"));
+        body.appendChild(list(s.steps, "steps"));
+
+        if(s.code){
+          body.appendChild(el("h4", null, s.code[0]));
+          body.appendChild(codeBlock(s.code[1]));
+        }
+
+        body.appendChild(el("h4", null, "Done when"));
+        body.appendChild(list(s.accept, "plain"));
+
+        if(LAB.on){
+          const sc = scaffoldFor(s.name);
+          if(sc) attachScaffold(body, sc);
+        }
+      }
+    }));
+  });
+  const n = Object.values(scenDone).filter(Boolean).length;
+  $("#cntScen").textContent = n + "/" + SCENARIOS.length;
+  $("#scenHead").textContent = n + "/" + SCENARIOS.length + " complete";
+}
+
+/* ── 06 · research (minimal markdown) ──────────────────────── */
+function md(src){
+  if(!src.trim()) return "";
+  const fences = [];
+  let s = src.replace(/\r\n/g, "\n");
+
+  s = s.replace(/```[\w-]*\n([\s\S]*?)```/g, (_, code) => {
+    fences.push(code.replace(/\n$/, ""));
+    return "\u0000FENCE" + (fences.length - 1) + "\u0000";
+  });
+
+  s = esc(s);
+
+  const inline = t => t
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/(^|\s)(https?:\/\/[^\s<]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+
+  const lines = s.split("\n"), out = [];
+  let i = 0;
+  const isRule = l => /^\s*\|?[\s:|-]+\|[\s:|-]*$/.test(l) && l.includes("-");
+  const cells = l => l.replace(/^\s*\|/, "").replace(/\|\s*$/, "").split("|").map(c => c.trim());
+
+  while(i < lines.length){
+    const l = lines[i];
+    if(/^\u0000FENCE\d+\u0000$/.test(l.trim())){
+      out.push("<pre><code>" + esc(fences[+l.trim().match(/\d+/)[0]]) + "</code></pre>"); i++; continue;
+    }
+    if(!l.trim()){ i++; continue; }
+    if(/^ {0,3}(---|===|\*\*\*)\s*$/.test(l)){ out.push("<hr>"); i++; continue; }
+    if(/^ {0,3}#{1,6}\s/.test(l)){
+      const lvl = Math.min(l.match(/^ {0,3}(#+)/)[1].length, 3);
+      out.push("<h"+lvl+">" + inline(l.replace(/^ {0,3}#+\s*/, "")) + "</h"+lvl+">"); i++; continue;
+    }
+    if(l.includes("|") && i + 1 < lines.length && isRule(lines[i+1])){
+      const head = cells(l); i += 2;
+      const rows = [];
+      while(i < lines.length && lines[i].includes("|") && lines[i].trim()){ rows.push(cells(lines[i])); i++; }
+      out.push("<table><thead><tr>" + head.map(h => "<th>" + inline(h) + "</th>").join("") +
+        "</tr></thead><tbody>" + rows.map(r => "<tr>" + r.map(c => "<td>" + inline(c) + "</td>").join("") + "</tr>").join("") +
+        "</tbody></table>");
+      continue;
+    }
+    if(/^ {0,3}&gt;/.test(l)){
+      const buf = [];
+      while(i < lines.length && /^ {0,3}&gt;/.test(lines[i])){ buf.push(lines[i].replace(/^ {0,3}&gt;\s?/, "")); i++; }
+      out.push("<blockquote>" + inline(buf.join(" ")) + "</blockquote>"); continue;
+    }
+    if(/^\s*([-*+]|\d+\.)\s/.test(l)){
+      const ordered = /^\s*\d+\./.test(l), items = [];
+      while(i < lines.length && /^\s*([-*+]|\d+\.)\s/.test(lines[i])){
+        items.push(inline(lines[i].replace(/^\s*([-*+]|\d+\.)\s+/, ""))); i++;
+      }
+      const tg = ordered ? "ol" : "ul";
+      out.push("<"+tg+">" + items.map(x => "<li>" + x + "</li>").join("") + "</"+tg+">");
+      continue;
+    }
+    const buf = [];
+    while(i < lines.length && lines[i].trim() && !/^ {0,3}(#{1,6}\s|&gt;|---|\u0000FENCE)/.test(lines[i])
+          && !/^\s*([-*+]|\d+\.)\s/.test(lines[i])){ buf.push(lines[i]); i++; }
+    out.push("<p>" + inline(buf.join(" ")) + "</p>");
+  }
+  return out.join("\n");
+}
+
+const RES_EMPTY = `<div class="empty">
+  Nothing loaded. The briefing lives in <b>research.md</b> beside this file and loads automatically when the
+  folder is served over http — open it via <b>python -m http.server 7777</b> rather than as a bare file.
+  Or paste it in with <b>Edit</b>.
+</div>`;
+
+let research = "";
+const DOCS = [
+  { id: "QUICKSTART.md", label: "Quickstart" },
+  { id: "research.md",  label: "Setup briefing" },
+  { id: "research2.md", label: "Scaffolding & RL" },
+  { id: "research3.md", label: "Neuron editing" }
+];
+let activeDoc = 0;
+const docCache = {};
+
+function renderDocTabs(){
+  const box = $("#docTabs"); box.textContent = "";
+  DOCS.forEach((d, i) => {
+    const b = el("button", "tab", d.label);
+    b.setAttribute("aria-selected", i === activeDoc ? "true" : "false");
+    b.onclick = () => loadDoc(i);
+    box.appendChild(b);
+  });
+}
+
+async function loadDoc(i){
+  activeDoc = i; renderDocTabs();
+  const key = DOCS[i].id;
+  if(docCache[key] === undefined){
+    try{
+      const r = await fetch("./" + key, { cache: "no-store" });
+      const txt = r.ok ? await r.text() : "";
+      docCache[key] = (txt.trim() && !txt.trim().startsWith("<")) ? txt : "";
+    }catch(_){ docCache[key] = ""; }
+  }
+  research = docCache[key] || (i === 0 ? research : "");
+  store.set("lab:doc", i);
+  renderResearch();
+}
+
+function renderResearch(){
+  $("#researchView").innerHTML = research.trim() ? md(research) : RES_EMPTY;
+  const words = research.trim() ? research.trim().split(/\s+/).length : 0;
+  $("#cntBrief").textContent = words ? (words > 999 ? (words/1000).toFixed(1) + "k" : words) + " w" : "—";
+}
+$("#btnEditRes").onclick = e => {
+  const ta = $("#researchEdit"), view = $("#researchView");
+  if(ta.hidden){
+    ta.value = research; ta.hidden = false; view.hidden = true;
+    e.target.textContent = "Done"; e.target.classList.add("on"); ta.focus();
+  }else{
+    research = ta.value; ta.hidden = true; view.hidden = false;
+    e.target.textContent = "Edit"; e.target.classList.remove("on");
+    store.set("lab:research", research); renderResearch(); toast("Saved");
+  }
+};
+$("#btnClearRes").onclick = () => {
+  if(!research.trim()){ toast("Already empty"); return; }
+  if(!confirm("Clear the research panel?")) return;
+  research = ""; $("#researchEdit").value = "";
+  store.set("lab:research", research); renderResearch();
+};
+
+/* ── backend control plane ─────────────────────────────────────
+   Present only when served by server.js or server.py. The page stays
+   fully usable as a static file; every backend feature is additive.  */
+const IMAGE_FALLBACK = "pytorch/pytorch:2.13.0-cuda13.0-cudnn9-devel";
+const LAB = {
+  token: document.querySelector('meta[name="lab-token"]')?.content || null,
+  runtime: document.querySelector('meta[name="lab-runtime"]')?.content || null,
+  on: false, checks: [], actions: [], scaffolds: []
+};
+
+/* Last result per check id, kept so a reload still shows where you got to.
+   Each carries a timestamp, because a green light from yesterday is not
+   evidence about a machine you have rebooted since. */
+let lastCheck = {};
+
+function ageOf(ts){
+  const m = Math.round((Date.now() - ts) / 60000);
+  if(m < 1) return "just now";
+  if(m < 60) return m + "m ago";
+  const h = Math.round(m / 60);
+  return h < 24 ? h + "h ago" : Math.round(h / 24) + "d ago";
+}
+
+function liveStatus(checkId){
+  const box = el("span", "gate-live");
+  const r = lastCheck[checkId];
+  box.appendChild(el("span", "led " + (r ? (r.status === "pass" ? "up"
+    : QUIET.has(r.status) ? "" : "down") : "")));
+  box.appendChild(el("span", "gs " + (r ? r.status : ""), r ? r.status : "not run"));
+  return box;
+}
+
+function evidenceFor(checkId){
+  const c = LAB.checks.find(x => x.id === checkId);
+  const r = lastCheck[checkId];
+  const box = el("div", "evidence " + (r ? r.status : ""));
+  // Plain text goes in text nodes, not innerHTML: cheaper, and nothing here
+  // needs markup beyond the one bold label.
+  const head = el("div");
+  const lab = el("b", null, "Linked check: ");
+  head.append(lab, el("span", null, (c ? c.name : checkId) + " — "),
+              el("span", null, r ? r.detail : "not run yet"));
+  if(r) head.appendChild(el("span", "age", " · " + ageOf(r.at)));
+  box.appendChild(head);
+  const btn = el("button", "btn", r ? "Run again" : "Run check");
+  btn.style.marginTop = "8px";
+  btn.onclick = async () => {
+    btn.disabled = true; btn.textContent = "Running";
+    await runCheckById(checkId);
+    const fresh = evidenceFor(checkId);
+    box.replaceWith(fresh);
+  };
+  box.appendChild(btn);
+  if(r && r.output){
+    const pre = el("div", "out", r.output.trim().split("\n").slice(-12).join("\n"));
+    box.appendChild(pre);
+  }
+  return box;
+}
+
+/* run a check by id from anywhere, keeping every view of it in sync */
+async function runCheckById(id){
+  const c = LAB.checks.find(x => x.id === id);
+  if(!c) return "fail";
+  try{
+    const r = await api("/api/check/" + encodeURIComponent(id), "POST");
+    lastCheck[id] = { status: r.status, detail: r.detail,
+                      output: (r.output || "").trim().split("\n").slice(-12).join("\n"),
+                      remedy: r.remedy, at: Date.now() };
+    store.set("lab:lastcheck", lastCheck);
+    syncCheckViews(id);
+    return r.status;
+  }catch(e){
+    lastCheck[id] = { status: "fail", detail: e.message, at: Date.now() };
+    store.set("lab:lastcheck", lastCheck);
+    syncCheckViews(id);
+    return "fail";
+  }
+}
+
+/* repaint the console row and the gate pill for one check */
+function syncCheckViews(){
+  renderProbeList();
+  renderGates();
+  if(LAB.on){ renderImageSetup(); renderNext(); }
+}
+
+async function api(path, method = "GET"){
+  const opt = { method, headers: {} };
+  if(method === "POST"){
+    opt.headers["X-Lab-Token"] = LAB.token || "";
+    opt.headers["Content-Type"] = "application/json";
+    opt.body = "{}";
+  }
+  const r = await fetch(path, opt);
+  if(!r.ok) throw new Error((await r.json().catch(()=>({}))).error || ("HTTP " + r.status));
+  return r.json();
+}
+
+function term(text, cls){
+  const t = $("#term");
+  const line = el("div", cls || null, text);
+  t.appendChild(line);
+  t.scrollTop = t.scrollHeight;
+  while(t.children.length > 600) t.removeChild(t.firstChild);
+}
+
+/* stream a job's stdout into the console */
+const activeJobs = new Set();
+
+function refreshCancel(){
+  const n = activeJobs.size;
+  $("#btnCancel").hidden = n === 0;
+  $("#btnCancel").textContent = n > 1 ? "Stop " + n + " jobs" : "Stop job";
+}
+
+function follow(jobId, label){
+  return new Promise(resolve => {
+    activeJobs.add(jobId);
+    refreshCancel();
+    const src = new EventSource("/api/job/" + jobId + "/stream");
+    src.onmessage = e => {
+      const ev = JSON.parse(e.data);
+      if(ev.line !== undefined) term(ev.line, ev.line.startsWith("$ ") ? "cmd"
+        : /^error:/.test(ev.line) ? "err" : null);
+      if(ev.done){
+        term((ev.status === "pass" ? "✓ " : "✗ ") + label + " — exit " + ev.code +
+             " in " + (ev.ms/1000).toFixed(1) + "s", ev.status === "pass" ? "ok" : "err");
+        src.close(); activeJobs.delete(jobId); refreshCancel(); resolve(ev);
+      }
+    };
+    src.onerror = () => {
+      src.close(); activeJobs.delete(jobId); refreshCancel();
+      // A dropped stream is not the same as a finished job - say so, because
+      // the process may well still be running on the other side.
+      term("stream to " + label + " dropped — the job may still be running", "err");
+      resolve({ status: "fail" });
+    };
+  });
+}
+
+async function runCheck(c, node){
+  const dot = node.querySelector(".led"), det = node.querySelector(".chk-detail");
+  dot.className = "led probing"; det.className = "chk-detail"; det.textContent = "running";
+  return runCheckById(c.id);
+}
+
+const QUIET = new Set(["skip", "absent"]);   // reported, but not failures
+
+function renderProbeList(){
+  const box = $("#probeList"); box.textContent = "";
+  LAB.checks.forEach(c => {
+    const r = lastCheck[c.id];
+    const item = el("div", "probe-item"); item._id = c.id;
+    const head = el("div", "probe-head");
+    head.appendChild(el("span", "led " + (r ? (r.status === "pass" ? "up"
+      : QUIET.has(r.status) ? "" : "down") : "")));
+    head.appendChild(el("span", "probe-title", c.name));
+    head.appendChild(el("span", "grp", c.container ? "container" : "host"));
+    if(c.optional) head.appendChild(el("span", "grp", "optional"));
+    const state = el("span", "probe-state " + (r && !QUIET.has(r.status) ? r.status : ""),
+      r ? (r.status === "absent" ? "not installed" : r.detail) + " · " + ageOf(r.at)
+        : "not run");
+    head.appendChild(state);
+    const btn = el("button", "btn", r ? "Re-run" : "Run");
+    btn.onclick = async () => { btn.disabled = true; btn.textContent = "…";
+      await runCheckById(c.id); };
+    head.appendChild(btn);
+    item.append(head, el("div", "probe-why", c.why || ""));
+    const cmd = el("div", "probe-cmd", c.cmd || "");
+    cmd.title = c.cmd || ""; item.appendChild(cmd);
+    if(r && r.remedy) item.appendChild(rich("div", "remedy",
+      "<b>" + (QUIET.has(r.status) ? "Note:" : "Fix:") + "</b> " + esc(r.remedy)));
+    if(r && r.output && r.status !== "pass" && !QUIET.has(r.status))
+      item.appendChild(el("div", "out", r.output.trim().split("\n").slice(-8).join("\n")));
+    box.appendChild(item);
+  });
+  const vals = LAB.checks.map(c => lastCheck[c.id]).filter(Boolean);
+  const pass = vals.filter(r => r.status === "pass").length;
+  const fail = vals.filter(r => r.status === "fail").length;
+  const quiet = vals.filter(r => QUIET.has(r.status)).length;
+  $("#probeTally").textContent = vals.length
+    ? pass + " pass · " + fail + " fail" + (quiet ? " · " + quiet + " n/a" : "")
+      + " · " + (LAB.checks.length - vals.length) + " not run"
+    : LAB.checks.length + " probes";
+}
+
+function wireChecks(){
+  // Attach a live Run button and status LED to each check already on the page.
+  const rendered = [...$("#checks").children];
+  LAB.checks.forEach(c => {
+    const node = rendered.find(n => n.querySelector(".check-name")?.textContent === c.name);
+    if(!node) return;
+    const top = node.querySelector(".check-top");
+    const live = el("span", "chk-live");
+    live.appendChild(el("span", "led"));
+    live.appendChild(el("span", "chk-detail", c.optional ? "optional" : "not run"));
+    const btn = el("button", "btn", "Run");
+    btn.onclick = () => runCheck(c, live);
+    top.querySelector(".check-tool").before(live);
+    top.appendChild(btn);
+    node._check = c; node._live = live;
+  });
+}
+
+async function runAllChecks(){
+  term("$ running " + LAB.checks.length + " probes", "cmd");
+  let pass = 0, fail = 0, skip = 0;
+  for(const c of LAB.checks){
+    const st = await runCheckById(c.id);
+    if(st === "pass") pass++; else if(QUIET.has(st)) skip++; else fail++;
+    const mark = st === "pass" ? "✓ " : QUIET.has(st) ? "– " : "✗ ";
+    term(mark + c.name + " — " + (st === "absent" ? "not installed (optional)"
+      : (lastCheck[c.id] || {}).detail),
+      st === "pass" ? "ok" : QUIET.has(st) ? null : "err");
+  }
+  term(pass + " passed, " + fail + " failed"
+    + (skip ? ", " + skip + " optional or not applicable" : ""), fail ? "err" : "ok");
+  const first = LAB.checks.find(c => (lastCheck[c.id] || {}).status === "fail");
+  if(first) term("start with: " + first.name, null);
+}
+
+function renderActions(){
+  const box = $("#actions"); box.textContent = "";
+  LAB.actions.forEach(a => {
+    const row = el("div", "act-row");
+    const btn = el("button", "btn", "Start");
+    const txt = el("div", "act-txt");
+    txt.appendChild(el("div", "act-name", a.name));
+    if(a.note) txt.appendChild(el("div", "act-note", a.note));
+    btn.onclick = async () => {
+      btn.disabled = true; btn.textContent = "Running";
+      try{
+        const { job } = await api("/api/action/" + encodeURIComponent(a.id), "POST");
+        await follow(job, a.name);
+      }catch(e){ term("error: " + e.message, "err"); }
+      btn.disabled = false; btn.textContent = "Start";
+    };
+    row.append(btn, txt); box.appendChild(row);
+  });
+}
+
+/* scaffold controls injected into each scenario body */
+function scaffoldFor(scenarioName){
+  const map = {
+    "Nightly regression gate": "regression-gate",
+    "OOM postmortem": "oom-postmortem",
+    "Harness efficiency gate": "harness-eval",
+    "Audit the judge": "harness-eval",
+    "Neuron surgery": "neuron-lab",
+    "Fine-tune and prove it": "finetune-lab"
+    // trainer-image is not here on purpose: it is a prerequisite for everything,
+    // so it lives in the control plane rather than behind one scenario.
+  };
+  return LAB.scaffolds.find(s => s.id === map[scenarioName]);
+}
+
+function attachScaffold(body, sc){
+  body.appendChild(el("h4", null, "Run it"));
+  const bar = el("div", "act-row");
+  const install = el("button", "btn", sc.installed ? "Reinstall" : "Install files");
+  const status = el("div", "act-txt");
+  status.appendChild(el("div", "act-note",
+    sc.installed ? "Installed at workspace/" + sc.id
+                 : "Copies " + sc.id + " into workspace/" + sc.id));
+  install.onclick = async () => {
+    install.disabled = true;
+    try{
+      const r = await api("/api/scaffold/" + sc.id, "POST");
+      sc.installed = true;
+      term("✓ installed " + r.path + " — " + r.files.join(", "), "ok");
+      status.textContent = ""; status.appendChild(el("div","act-note","Installed: " + r.files.join(", ")));
+      runs.forEach(b => b.disabled = false);
+      install.textContent = "Reinstall";
+    }catch(e){ term("error: " + e.message, "err"); }
+    install.disabled = false;
+  };
+  bar.append(install, status); body.appendChild(bar);
+
+  const runs = [];
+  (sc.runs || []).forEach(r => {
+    const row = el("div", "run-row");
+    const b = el("button", "btn", "Run");
+    b.disabled = !sc.installed;
+    b.onclick = async () => {
+      b.disabled = true; b.textContent = "Running";
+      showTab("console");
+      term("$ " + sc.name + " — " + r.name, "cmd");
+      try{
+        const { job } = await api("/api/run/" + sc.id + "/" + r.id, "POST");
+        const ev = await follow(job, r.name);
+        // A scaffold run is a real training run. Log it rather than making you
+        // retype what just happened; the note stays yours to fill in.
+        if(ev && ev.ms !== undefined) logRun({
+          label: sc.name + " · " + r.name,
+          fw: sc.id === "regression-gate" ? "both" : "torch",
+          metric: ev.status === "pass" ? "exit 0" : "exit " + ev.code,
+          time: (ev.ms/1000).toFixed(1) + "s",
+          note: ""
+        });
+      }catch(e){ term("error: " + e.message, "err"); }
+      b.disabled = false; b.textContent = "Run";
+    };
+    runs.push(b);
+    row.append(b, el("span", "run-name", r.name), el("span", "run-note", r.note || ""));
+    body.appendChild(row);
+  });
+}
+
+function renderImageSetup(){
+  const box = $("#imageSetup"); box.textContent = "";
+  const sc = LAB.scaffolds.find(x => x.id === "trainer-image");
+  if(!sc) return;
+  box.appendChild(el("h4", "ch", "Step 1 · training image"));
+  const built = (lastCheck["image"] || {}).status === "pass";
+  box.appendChild(rich("div", "step1", built
+    ? "<b>Built.</b> Container runs will work. Rebuild after editing the Dockerfile."
+    : "<b>Nothing containerised will run until this is built.</b> The base image has no "
+      + "transformers or datasets, and a <code>--rm</code> container cannot keep a "
+      + "<code>pip install</code>. Install the files, then build — about a minute, once."));
+  attachScaffold(box, sc);
+}
+
+async function initBackend(){
+  if(!LAB.token) return;                     // static file: stay fully usable, add nothing
+  try{
+    const h = await api("/api/health");
+    LAB.on = true;
+    LAB.image = h.image || null;
+    LAB.baseImage = h.baseImage || null;
+    renderChecks();                      // repaint with the server's real tag
+    LAB.checks    = (await api("/api/checks")).checks;
+    LAB.actions   = (await api("/api/actions")).actions;
+    LAB.scaffolds = (await api("/api/scaffolds")).scaffolds;
+    $("#modBackend").hidden = false;
+    $("#bkInfo").textContent = h.runtime + " " + h.version;
+    renderActions();
+    renderImageSetup();
+    renderNext();
+    $("#modProbes").hidden = false;
+    renderProbeList();
+    // Repaint anything already known from a previous session, so returning to
+    // the page shows where you got to instead of a blank slate.
+    syncCheckViews();
+    const stale = Object.values(lastCheck).filter(r => Date.now() - r.at > 864e5).length;
+    term("control plane ready — " + h.runtime + " " + h.version + ", " +
+         LAB.checks.length + " checks, " + LAB.scaffolds.length + " scaffolds", "ok");
+    if(stale) term(stale + " check result" + (stale>1?"s":"") +
+      " older than a day — re-run before trusting them", null);
+  }catch(e){
+    LAB.on = false;
+  }
+}
+
+
+/* ── the planner ───────────────────────────────────────────────
+   One visible next action, derived from what has actually happened
+   rather than from anything you have to remember. Everything else is
+   collapsed. The point is that "what now?" is never a question you
+   have to hold in your head.                                        */
+
+const probe = id => (lastCheck[id] || {}).status;
+const probed = id => lastCheck[id] !== undefined;
+const scaffold = id => LAB.scaffolds.find(x => x.id === id) || {};
+
+const PLAN = [
+  {
+    id: "probe",
+    title: "Run all probes",
+    why: "Finds out what already works. Installs nothing, changes nothing, and tells the rest of this list where you are.",
+    time: "30 sec",
+    done: () => LAB.checks.filter(c => !c.optional).every(c => probed(c.id)),
+    go: () => runAllChecks(),
+    stuck: "If every probe fails instantly, Docker is probably not running. Start Docker Desktop and re-run."
+  },
+  {
+    id: "driver",
+    title: "Update the NVIDIA driver",
+    why: "PyTorch 2.13 builds against CUDA 13, which needs driver 580.65.06 or newer. Anything older fails silently later, with CPU-only training that looks like it is working.",
+    time: "45 min",
+    done: () => probe("driver") === "pass",
+    manual: "sudo apt install nvidia-driver-580 && sudo reboot",
+    recheck: "driver",
+    stuck: "Windows: update through GeForce Experience or nvidia.com, then reboot. Linux: if the module will not load, Secure Boot is usually the reason."
+  },
+  {
+    id: "docker",
+    title: "Install Docker and the NVIDIA container toolkit",
+    why: "Everything runs in a container so your host Python stays clean. The toolkit is the piece that lets a container see the GPU.",
+    time: "40 min",
+    done: () => probe("docker") === "pass" && probe("docker-gpu") === "pass",
+    manual: "sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker",
+    recheck: "docker-gpu",
+    stuck: "\"could not select device driver\" means the toolkit is installed but the Docker daemon was not restarted afterwards."
+  },
+  {
+    id: "pull",
+    title: "Pull the base image",
+    why: "The PyTorch image everything is built on. Big, but only once.",
+    time: "10 min · 9GB",
+    done: () => probe("base-image") === "pass",
+    action: "pull-image",
+    sideId: "lessons",
+    stuck: "If it stalls, check disk space. The image needs about 9GB and Docker needs room to unpack it."
+  },
+  {
+    id: "build",
+    title: "Build the training image",
+    why: "Bakes transformers and datasets into a layer. Without it every container starts without them, because a --rm container cannot keep a pip install.",
+    time: "2 min",
+    done: () => probe("image") === "pass",
+    scaffoldRun: ["trainer-image", "build"],
+    stuck: "If pip cannot satisfy a requirement, that is the constraints file stopping a silent break. Run \"What the base image already has\" to see what it is pinning to."
+  },
+  {
+    id: "assets",
+    title: "Download the model and dataset",
+    why: "GPT-2 and wikitext-2, cached in your workspace and reused by every run after this.",
+    time: "5 min · 600MB",
+    done: () => probe("assets") === "pass",
+    action: "fetch-assets",
+    sideId: "harness",
+    stuck: "Set HF_TOKEN before starting the server if you hit rate limits."
+  },
+  {
+    id: "lessons",
+    title: "Read lessons 1, 2 and 4",
+    why: "Memory ledger, what the loss number is, and gradient accumulation. No GPU, no downloads, and they are what make the rest legible rather than a sequence of commands.",
+    time: "45 min",
+    done: () => !!lessonDone[0] && !!lessonDone[1] && !!lessonDone[3],
+    scaffoldRun: ["finetune-lab", "dissect-budget"],
+    goTab: "lessons",
+    sideId: null,
+    stuck: "Lessons tab. Each has a predict-first line — answer it in your head before running, the guess is where the learning is."
+  },
+  {
+    id: "harness",
+    title: "Do the harness exercises",
+    why: "Pure Python, no GPU, no downloads. The closest thing here to the actual job, and it runs in seconds.",
+    time: "20 min",
+    done: () => !!scenDone[6] || !!scenDone[7],
+    scaffoldRun: ["harness-eval", "demo-paradox"],
+    goTab: "scenarios",
+    stuck: "Scenarios tab, \"Harness efficiency gate\". The demo is meant to exit non-zero - that is the point it is making."
+  },
+  {
+    id: "faults",
+    title: "Reproduce the two planted faults",
+    why: "A starved input pipeline and fp16 without a scaler. Break it on purpose before you fix anything.",
+    time: "1 hr",
+    done: () => !!gatesDone[3] && !!gatesDone[4],
+    scaffoldRun: ["gpt2-lab", "faulted-profiled"],
+    goTab: "setup",
+    stuck: "Setup tab, gates 4 and 5. Both faults ship enabled, so the first run should starve and then go NaN."
+  },
+  {
+    id: "finetune",
+    title: "Fine-tune something and prove it worked",
+    why: "The first thing here that trains a model rather than exercising a harness. Held-out perplexity before and after, three methods, and the cost of each.",
+    time: "1 hr",
+    done: () => !!scenDone[8],
+    scaffoldRun: ["finetune-lab", "lora"],
+    goTab: "scenarios",
+    stuck: "Run 'Check the maths first' and 'Show the plan' before the GPU runs; both are instant and neither needs the image."
+  },
+  {
+    id: "fix",
+    title: "Fix them and hit the targets",
+    why: "100 batches under 15 seconds, over 90% utilization, no NaN, and a resume that matches to 1e-6.",
+    time: "2 hr",
+    done: () => !!gatesDone[5] && !!gatesDone[6] && !!gatesDone[7] && !!gatesDone[8],
+    scaffoldRun: ["gpt2-lab", "fixed"],
+    goTab: "setup",
+    stuck: "Setup tab, gates 6 to 9. Gate 9 is the hard one; the resume has to be bit-exact."
+  },
+];
+
+function planState(){
+  const cur = PLAN.findIndex(s => !s.done());
+  return { cur, done: PLAN.filter(s => s.done()).length };
+}
+
+function renderNext(){
+  const box = $("#nextBody");
+  if(!box) return;
+  box.textContent = "";
+  const { cur, done } = planState();
+  $("#nextProgress").textContent = done + " / " + PLAN.length;
+  $("#modNext").hidden = false;
+
+  if(cur === -1){
+    box.appendChild(rich("div", "nx-done",
+      "<b>All ten done.</b> The lab is set up and the exercises are finished. "
+      + "From here the scenarios are the useful part - they are the ones that look "
+      + "like the job."));
+    box.appendChild(progressBar(PLAN.length, -1));
+    box.appendChild(planList(-1));
+    return;
+  }
+
+  const step = PLAN[cur];
+  const row = el("div", "nx");
+  row.appendChild(el("div", "nx-mark", String(cur + 1)));
+  const body = el("div", "nx-body");
+  body.appendChild(el("div", "nx-title", step.title));
+  body.appendChild(el("div", "nx-why", step.why));
+
+  const act = el("div", "nx-act");
+  const go = el("button", "btn-go", step.manual ? "Mark it done · re-check" : "Do it");
+  go.onclick = async () => {
+    go.disabled = true; go.textContent = "Working…";
+    try{ await runStep(step); }catch(e){ term("error: " + e.message, "err"); }
+    go.disabled = false; renderNext();
+  };
+  act.appendChild(go);
+
+  if(step.stuck){
+    const b = el("button", "btn", "Stuck?");
+    b.onclick = () => {
+      if(row.querySelector(".remedy")) { row.querySelector(".remedy").remove(); return; }
+      body.appendChild(rich("div", "remedy", "<b>Try:</b> " + esc(step.stuck)));
+    };
+    act.appendChild(b);
+  }
+  const all = el("button", "btn", "All steps");
+  all.onclick = () => {
+    const ex = box.querySelector(".plan");
+    if(ex) ex.remove(); else box.appendChild(planList(cur));
+  };
+  act.appendChild(all);
+  body.appendChild(act);
+
+  if(step.manual){
+    body.appendChild(codeBlock(step.manual));
+  }
+
+  // A long download is exactly when attention wanders. Offer the parallel win.
+  if(step.sideId){
+    const side = PLAN.find(x => x.id === step.sideId);
+    if(side && !side.done()){
+      body.appendChild(rich("div", "nx-side",
+        "<b>While that runs:</b> " + esc(side.title.toLowerCase()) + " — "
+        + esc(side.time) + ", no GPU and no downloads."));
+      const sb = el("button", "btn", "Start that instead");
+      sb.style.marginTop = "8px";
+      sb.onclick = async () => { await runStep(side); renderNext(); };
+      body.appendChild(sb);
+    }
+  }
+
+  row.appendChild(body);
+  row.appendChild(el("div", "nx-time", step.time));
+  box.appendChild(row);
+  box.appendChild(progressBar(PLAN.length, cur));
+}
+
+function progressBar(n, cur){
+  const bar = el("div", "bar");
+  for(let i = 0; i < n; i++){
+    const seg = el("i");
+    if(PLAN[i].done()) seg.className = "on";
+    else if(i === cur) seg.className = "cur";
+    bar.appendChild(seg);
+  }
+  return bar;
+}
+
+function planList(cur){
+  const box = el("div", "plan");
+  PLAN.forEach((s, i) => {
+    const d = s.done();
+    const r = el("div", "plan-row" + (d ? " ok" : i === cur ? " cur" : ""));
+    r.append(el("span", "pm", d ? "\u2713" : i === cur ? "\u25b8" : "\u00b7"),
+             el("span", "pn", s.title),
+             el("span", "pt", s.time));
+    box.appendChild(r);
+  });
+  return box;
+}
+
+async function runStep(step){
+  if(step.go) return step.go();
+  if(step.recheck) return runCheckById(step.recheck);
+  if(step.action){
+    term("$ " + step.title, "cmd");
+    const { job } = await api("/api/action/" + step.action, "POST");
+    await follow(job, step.title);
+    return runCheckById(step.id === "pull" ? "base-image" : "assets");
+  }
+  if(step.scaffoldRun){
+    const [sid, rid] = step.scaffoldRun;
+    const sc = scaffold(sid);
+    if(!sc.installed){
+      const r = await api("/api/scaffold/" + sid, "POST");
+      sc.installed = true;
+      term("✓ installed " + r.path, "ok");
+    }
+    term("$ " + step.title, "cmd");
+    const { job } = await api("/api/run/" + sid + "/" + rid, "POST");
+    const ev = await follow(job, step.title);
+    if(step.id === "build") await runCheckById("image");
+    if(step.goTab && ev && ev.status === "pass") toast("Now open the " + step.goTab + " tab");
+    return ev;
+  }
+}
+
+/* ── lessons ───────────────────────────────────────────────────
+   For someone who builds systems and has not trained a model. They
+   skip what a transformer is and go at the mechanics: what exists in
+   memory, what each number means, and which failures look like
+   success.                                                        */
+
+const LESSONS = [
+  {
+    id: "step",
+    title: "One training step, itemised",
+    time: "15 min",
+    tag: "no GPU",
+    idea: `<p>You already think in resource lifecycles, so start there. A training step is
+      four phases, and each one allocates something different:</p>
+      <p><b>Forward.</b> Run the model — the same call your harness makes today, except
+      the framework is <i>recording</i>. Every operation gets appended to a trace: this
+      matmul, these inputs, that output. Think of it as a span tree you would emit for
+      observability, except it is mandatory and it holds live references to real tensors.</p>
+      <p>Those references are the cost. Normally once layer 2 has consumed layer 1's
+      output, that output is garbage. Here it cannot be freed, because blame-assignment
+      will need it. So memory climbs the whole way through and nothing comes back. The
+      climb scales with <b>batch x sequence length, not model size</b> — same model, 1
+      example against 64, identical weights and 64x the scratch. That is why "shrink the
+      batch" is the first fix for an OOM and "use a smaller model" is the last.</p>
+      <p><b>Loss.</b> One scalar. That is the entire signal — a single number summarising
+      how wrong the model was across the whole batch.</p>
+      <p><b>Backward.</b> Walk the recorded graph in reverse, producing one gradient per
+      weight. Gradients are <b>exactly the same size as the model</b>. As you walk past
+      each saved intermediate and use it, the reference drops and it is freed — the trail
+      behind you evaporates as you go. So the peak is at the <b>top</b> of the backward
+      pass, the moment when the whole trail is still live and gradients have started
+      filling in underneath it.</p>
+      <p><b>Step.</b> The optimizer reads the gradients and writes new weights. AdamW also
+      keeps two running averages per weight, allocated on the <i>first</i> step and
+      resident forever after.</p>
+      <p>Then <code>zero_grad</code>, and around again. The thing worth internalising:
+      after step 1, nothing more is allocated. Step 40,000 costs exactly what step 2 did,
+      which is why an out-of-memory error deep into a run is almost never the model.</p>`,
+    predict: `Before running: for a 124M model in bf16, how many bytes per parameter do
+      you think are resident during a full fine-tune? Weights are 2 bytes each. Guess a
+      number, then check.`,
+    run: ["finetune-lab", "dissect-budget"],
+    cmd: "python3 dissect.py --budget 124M --method full --vram 12",
+    read: `<p>The answer is <b>16 bytes per parameter</b>, eight times the weights alone.
+      Two for the weights, two for gradients, eight for AdamW's two fp32 averages, four
+      for the fp32 master copy that mixed precision keeps so small updates are not lost
+      to rounding.</p>
+      <p>That ratio is the single most useful number to carry around. Inference needs 2
+      bytes per parameter. Full fine-tuning needs 16. It is why a 1.5B model does not
+      fully fine-tune on your card and a 124M one does not come close to filling it.</p>`,
+    check: {
+      q: "Why does Adam's memory appear on the first step rather than when you construct the optimizer?",
+      a: `Because it allocates its state lazily, per parameter, the first time it sees a
+        gradient for that parameter. Construct-time it only stores references. This is
+        why a run can look fine for one step and then OOM on the second — and why the
+        <code>--live</code> version of this lesson labels that line specifically.`
+    }
+  },
+  {
+    id: "loss",
+    title: "What the loss number actually is",
+    time: "10 min",
+    tag: "no GPU",
+    idea: `<p>For a language model the loss is <b>cross-entropy</b>: the negative log
+      probability the model assigned to the token that actually came next, averaged over
+      the batch. Nothing more.</p>
+      <p>That makes it interpretable in a way people rarely use. A model guessing
+      uniformly at random over a vocabulary of size V has loss ln(V). GPT-2's vocabulary
+      is 50,257, so <b>ln(50257) = 10.8</b>. Any loss near 10.8 means the model is
+      producing noise. A well-trained GPT-2 on ordinary English sits around 3.0 to 3.5.</p>
+      <p>Exponentiate it and you get <b>perplexity</b>: e^loss. Perplexity is the effective
+      number of tokens the model is choosing between. Loss 3.0 is perplexity 20 — roughly
+      "it has narrowed the next token down to twenty plausible options". That is a far
+      more useful sentence than "loss is 3.0".</p>
+      <p>The trap: <b>training loss falls by construction.</b> You are explicitly
+      optimising it on that data. A falling training loss is evidence that gradient
+      descent is working, and evidence of nothing else at all.</p>`,
+    predict: `A run reports training loss 2.1 and validation loss 4.8. Is that model
+      better or worse than one reporting 3.4 and 3.5?`,
+    read: `<p>The second one, almost certainly. The first has memorised: it is far better
+      on data it has seen and much worse on data it has not. The gap between the two
+      numbers <i>is</i> the overfitting, and it is the only place it is visible.</p>
+      <p>This is why every gate here that reports a behavioural improvement also reports a
+      held-out number beside it. One number alone is unfalsifiable.</p>`,
+    check: {
+      q: "Your loss is 10.9 and completely flat after 200 steps. What is the most likely cause?",
+      a: `The model is at random — ln(50257) = 10.8 — so it is not learning at all. The
+        usual causes, in order: the learning rate is zero or the schedule never left
+        warmup; the labels are not aligned with the inputs; or the parameters you passed
+        to the optimizer are not the ones receiving gradients (very easy to do when you
+        freeze a model and forget to unfreeze the adapters).`
+    }
+  },
+  {
+    id: "lr",
+    title: "Learning rate: the one knob that matters most",
+    time: "25 min",
+    tag: "GPU",
+    idea: `<p>The gradient tells you which <i>direction</i> to move each weight. The
+      learning rate decides <i>how far</i>. It is the single most consequential number in
+      the run, and both failure directions are common.</p>
+      <p><b>Too high</b> and the update overshoots the minimum it was aiming at, lands
+      somewhere worse, and the next gradient is larger still. Loss climbs, or oscillates,
+      or goes NaN. It fails fast and loudly, which is the good case.</p>
+      <p><b>Too low</b> and it converges to somewhere fine, eventually, having wasted your
+      afternoon. It fails silently and looks like patience.</p>
+      <p>Two rules of thumb that will serve you: fine-tuning wants roughly <b>10x lower</b>
+      than training from scratch, because you are refining a good solution rather than
+      searching for one. And LoRA wants roughly <b>10x higher</b> than a full fine-tune of
+      the same model, because a low-rank adapter starting from zero has much further to
+      travel than weights that are already nearly right.</p>
+      <p><b>Warmup</b> exists for a specific mechanical reason. Adam divides the update by
+      a running estimate of gradient variance. For the first few dozen steps that estimate
+      is built from almost no data and is unreliable, so a full-size update divided by an
+      unreliable denominator is how a fine-tune destroys a pretrained model in its first
+      minute. Warmup ramps the rate up while the estimate settles.</p>`,
+    predict: `You run the same fine-tune at 2e-4 and at 1e-2. One diverges. Will the
+      divergence show up in training loss, validation loss, or both?`,
+    run: ["finetune-lab", "diverge"],
+    cmd: "python finetune.py --method lora --lr 1e-2 --schedule constant --warmup-frac 0.0",
+    read: `<p><b>Both</b>, and quickly — divergence is not subtle. Watch the gradient norm
+      if it is printed: it grows before the loss does, because the loss is an average and
+      averages lag.</p>
+      <p>Compare against the same run at <code>--lr 2e-4</code>. Then look at what
+      <code>--plan</code> prints for each: the rate at step 0, at the end of warmup, and
+      at the end. The failing run has no ramp at all.</p>`,
+    check: {
+      q: "Why does LoRA tolerate — and want — a much higher learning rate than a full fine-tune?",
+      a: `The adapter's B matrix starts at exactly zero, so the adapter contributes nothing
+        at step 0 and has to travel a long way to contribute anything. The base weights are
+        frozen, so there is nothing pretrained to damage. A full fine-tune is moving weights
+        that are already close to right, where a large step is destructive.`
+    }
+  },
+  {
+    id: "batch",
+    title: "Batch size, and faking a bigger one",
+    time: "20 min",
+    tag: "no GPU",
+    idea: `<p>Each step computes the gradient from one batch. A bigger batch gives a less
+      noisy estimate of the true gradient, so the direction is more reliable and you can
+      take larger steps. Batch size is a <b>signal-to-noise knob</b>, not a speed knob.</p>
+      <p>It is also the thing your VRAM actually constrains, because activations scale
+      linearly with it while weights do not scale with it at all.</p>
+      <p><b>Gradient accumulation</b> resolves the tension. Run the forward and backward
+      for several small batches without stepping. Gradients accumulate in place — that is
+      the default behaviour, which is why <code>zero_grad</code> exists as an explicit
+      call. After N of them, step once. The optimizer sees the sum of N batches and cannot
+      tell the difference from one batch N times larger.</p>
+      <p>What it costs: time, linearly. What it does not cost: memory. That is the trade,
+      and it is usually a good one.</p>
+      <p>One detail that bites: divide the loss by N before backward, or the accumulated
+      gradient is N times too large and your effective learning rate is N times what you
+      think it is.</p>`,
+    predict: `batch 2 with accumulation 8, against batch 16 directly. Same gradient? Same
+      memory? Same wall-clock?`,
+    run: ["finetune-lab", "plan"],
+    cmd: "python3 finetune.py --plan --batch-size 2 --accum 8",
+    read: `<p><b>Same gradient</b> (up to floating-point ordering), <b>far less memory</b>,
+      <b>slightly more time</b> from the extra kernel launches. That is the whole trick.</p>
+      <p>The one real difference is BatchNorm, which computes statistics per forward pass
+      and so genuinely sees batches of 2. Transformers use LayerNorm, which is per-example,
+      so this does not apply here — but it is the reason the trick is not universal.</p>`,
+    check: {
+      q: "You accumulate over 8 micro-batches but forget to divide the loss by 8. What happens?",
+      a: `Your gradients are 8x larger than intended, so your effective learning rate is 8x
+        what the config says. With a rate already near the edge, it diverges — and you will
+        spend the afternoon blaming the learning rate rather than the accumulation, because
+        the config file says the right number.`
+    }
+  },
+  {
+    id: "overfit",
+    title: "Overfitting, made visible",
+    time: "30 min",
+    tag: "GPU",
+    idea: `<p>A model with enough capacity will eventually memorise its training set. When
+      that starts, training loss keeps falling and validation loss turns and rises. The
+      turn is the moment the model stops learning the pattern and starts learning the
+      examples.</p>
+      <p>You cannot see it without a <b>held-out split</b>. This is the entire reason for
+      one, and it is why any result reported without one is unfalsifiable rather than
+      merely weak.</p>
+      <p>Two details in how the split is made, both of which matter more than they look:</p>
+      <p><b>Shuffle before splitting.</b> wikitext is ordered by article. A tail slice puts
+      whole topics in validation that never appear in training, and you would be measuring
+      topic transfer while believing you were measuring overfitting.</p>
+      <p><b>Seed the shuffle.</b> A split that moves between runs makes every comparison
+      between runs meaningless, because you changed the test as well as the model.</p>
+      <p><b>Early stopping</b> is the mechanical response: watch validation, keep the best
+      weights, stop when it has not improved for N checks. The <code>min_delta</code>
+      matters more than the patience — without it, ordinary noise counts as improvement
+      and the run never stops.</p>`,
+    predict: `Train a 124M model on 3,000 short articles for 3 epochs. Roughly when does
+      validation turn?`,
+    run: ["finetune-lab", "lora"],
+    cmd: "python finetune.py --method lora --epochs 3 --max-steps 400 --eval-every 25",
+    read: `<p>Usually inside the second epoch on a set that small. Watch the
+      <code>improved / waiting / stop</code> column: <code>waiting</code> appearing
+      repeatedly is the turn happening in real time.</p>
+      <p>Note what the script does at the end — it <b>restores the best weights</b> and
+      says so. Reporting the best number while keeping the last, worse weights is a real
+      and common bug, and it was in this script until an audit caught it.</p>`,
+    check: {
+      q: "Validation improves for 200 steps, then rises for 300 more. You stopped at 500. What do you ship?",
+      a: `The checkpoint from step 200, not step 500. Which means you had to have been
+        saving it — early stopping that only stops, without keeping the best state, throws
+        away the thing it was protecting.`
+    }
+  },
+  {
+    id: "precision",
+    title: "Precision: what fp16, bf16 and fp32 actually change",
+    time: "15 min",
+    tag: "no GPU",
+    idea: `<p>A float has a <b>range</b> (the exponent) and a <b>resolution</b> (the
+      mantissa). The three formats trade them differently, and almost every precision bug
+      is about range, not resolution.</p>
+      <p><b>fp32</b>: 8 exponent bits, 23 mantissa. Everything works, nothing is fast.</p>
+      <p><b>fp16</b>: 5 exponent bits, 10 mantissa. Better resolution than bf16, but the
+      range collapses. Values below about 6e-8 flush to zero. Gradients are routinely that
+      small, so they vanish, and the update they should have produced silently does not
+      happen. Nothing raises.</p>
+      <p><b>bf16</b>: 8 exponent bits — the <i>same range as fp32</i> — and only 7 mantissa
+      bits. Worse resolution, no underflow. On Ada and newer this is the right default,
+      and it removes the failure mode rather than managing it.</p>
+      <p><b>GradScaler</b> is the management strategy for fp16: multiply the loss by a
+      large constant so gradients land inside representable range, then divide it back out
+      before the optimizer sees them. It also detects overflow and skips those steps.
+      Under bf16 it is a no-op, which is exactly right.</p>
+      <p>Why this matters to you specifically: you will read a lot of existing code that
+      uses fp16 and a scaler, and you should be able to see immediately what it is
+      defending against and whether it still needs to.</p>`,
+    predict: `Gate 5 makes a model go NaN with fp16 and no scaler. If you rerun it in bf16
+      with nothing else changed, does it train?`,
+    run: ["gpt2-lab", "bf16-control"],
+    cmd: "python train.py --steps 100 --dtype bf16",
+    read: `<p>Yes — and that single controlled comparison is the diagnosis. If bf16 trains
+      and fp16 does not, the problem was range, which means underflow, which means a
+      scaler. If bf16 also fails, the problem is your learning rate and no scaler will
+      help.</p>
+      <p>One variable changed, one question answered. This is the shape of a good debugging
+      experiment and it is worth more than the precision fact.</p>`,
+    check: {
+      q: "Why does clipping have to happen after scaler.unscale_() rather than before?",
+      a: `Because before unscaling, the gradients are still multiplied by the scale factor —
+        often tens of thousands. Clipping to a norm of 1.0 at that point clips against a
+        threshold that is effectively 1/scale of what you intended, so almost everything
+        gets clipped and the model barely moves. It is silent, and it looks like a learning
+        rate that is too low.`
+    }
+  },
+  {
+    id: "lora",
+    title: "LoRA: why 0.5% of the parameters is enough",
+    time: "25 min",
+    tag: "no GPU",
+    idea: `<p>The observation behind it: when you fine-tune, the <i>change</i> you make to a
+      weight matrix turns out to be close to low-rank. You are not rebuilding the matrix,
+      you are nudging it in a few consistent directions.</p>
+      <p>So instead of learning the full update ΔW, learn two thin matrices whose product
+      approximates it: A of shape [in, r] and B of shape [r, out], with r around 8 or 16.
+      The layer computes <code>Wx + (BA)x · α/r</code>. W is frozen.</p>
+      <p>Three consequences worth having at hand:</p>
+      <p><b>Memory.</b> Gradients and optimizer state exist only for A and B. The 16
+      bytes-per-parameter figure from lesson 1 applies to 0.5% of the model rather than all
+      of it. This is a change in what is possible, not an optimisation.</p>
+      <p><b>B starts at zero.</b> So the adapter contributes exactly nothing at step 0 and
+      the model behaves identically to the base model. Starting from a random perturbation
+      of a pretrained model is a good way to lose the thing you were fine-tuning from.</p>
+      <p><b>It merges.</b> W + BA·α/r is just a matrix. At serving time you can fold the
+      adapter in and pay zero extra latency, or keep it separate and swap adapters per
+      request. That serving flexibility is often the real reason people choose it.</p>
+      <p><b>Two bugs this implementation actually had</b>, both worth recognising because
+      you will write this kind of code:</p>
+      <p>The adapter shapes were inferred from whichever weight axis was larger. That is
+      wrong for <i>both</i> GPT-2's <code>Conv1D</code> (which stores <code>[in, out]</code>)
+      and <code>nn.Linear</code> (which stores <code>[out, in]</code>) — a shape error on
+      the first forward pass. Ask the class, never guess from the shape.</p>
+      <p>And the new parameters were created without <code>device=</code>, so they landed
+      on CPU while the base model was already on CUDA:
+      <code>Expected all tensors to be on the same device</code>. Any tensor you create
+      inside a module that wraps an existing layer should take its
+      <code>device</code> and <code>dtype</code> from that layer — then it is correct
+      whichever order you attach and move in, which is one less rule to remember.</p>`,
+    predict: `Same model, same data. Does LoRA reach a better or worse validation
+      perplexity than a full fine-tune? And is that the reason to use it?`,
+    run: ["finetune-lab", "dissect-lora"],
+    cmd: "python3 dissect.py --budget 1.5B --method lora --rank 8 --layers 24 --d-model 2048",
+    read: `<p>Usually <b>slightly worse</b> — you have less capacity, so that is expected.
+      No, that is not the reason to use it.</p>
+      <p>The reason is in the ledger: 22.77 GiB against 5.05 GiB for the same 1.5B model.
+      LoRA does not make the result better, it makes the run <b>possible</b>. Judge it on
+      whether the quality loss is acceptable for the memory saved, which is a trade you can
+      only see if the table shows both.</p>`,
+    check: {
+      q: "You set rank 8 on attention only, and the fine-tune barely moves. What do you try before raising the learning rate?",
+      a: `Attach adapters to more matrices — the MLP projections as well as attention — before
+        raising the rank. Coverage usually matters more than rank: a rank-8 adapter on every
+        matrix generally beats a rank-64 adapter on one of them, for fewer parameters.`
+    }
+  },
+  {
+    id: "checkpoint",
+    title: "What a checkpoint has to contain",
+    time: "45 min",
+    tag: "GPU",
+    idea: `<p>You build harnesses, so this is the lesson most directly in your lane: a
+      checkpoint is a <b>serialised process state</b>, and weights are the easy part.</p>
+      <p><b>Weights.</b> Obvious. Not sufficient.</p>
+      <p><b>Optimizer state.</b> AdamW's two running averages per weight. Drop them and the
+      resumed run restarts its momentum estimate from nothing, takes several bad steps
+      while it rebuilds, and diverges slowly from where it would have gone. It looks fine.
+      It is not the same run.</p>
+      <p><b>Scaler state.</b> The current scale factor, if you use fp16. Losing it costs a
+      few skipped steps while it recalibrates.</p>
+      <p><b>Step and epoch.</b> Not just for logging — the learning-rate schedule is a
+      function of step. Resume at the wrong step and you resume at the wrong rate.</p>
+      <p><b>RNG state.</b> CPU and CUDA both. Dropout is random and shuffling is random;
+      without the RNG the resumed run sees different dropout masks and different data
+      order. This is the one people miss, and it produces a run that looks correct and is
+      not reproducible.</p>
+      <p><b>Data position.</b> A fresh DataLoader starts at batch 0 while your step counter
+      says 100. Step 100 then sees the batch step 0 saw. This one is invisible unless you
+      test for it — which is exactly what gate 9 does.</p>`,
+    predict: `You save weights, optimizer, scaler and step, but not RNG. You resume at step
+      100. How far apart are the two loss curves at step 101?`,
+    run: ["gpt2-lab", "verify-resume"],
+    cmd: "python check_resume.py --ref ref.jsonl --resumed resumed.jsonl --from-step 100",
+    read: `<p>Immediately and visibly apart — different dropout masks mean a different
+      forward pass on the very first resumed step. <code>check_resume.py</code>
+      distinguishes the two signatures for you: a large immediate gap means RNG or data
+      order, while a small gap that widens means optimizer state.</p>
+      <p>The bar is 1e-6, and it is the right bar. "Close enough" is how a reproducibility
+      bug survives for six months.</p>`,
+    check: {
+      q: "Your resume matches to 1e-3 but not 1e-6. Is that acceptable?",
+      a: `It tells you something is not being restored, and you do not yet know what. It might
+        be a nondeterministic kernel, which is benign and explainable. It might be a piece of
+        state you forgot, which is not. The number is not the point — being able to explain
+        the number is. An unexplained 1e-3 is a bug you have decided not to look at.`
+    }
+  },
+  {
+    id: "oom",
+    title: "Why a run runs out of memory at hour six",
+    time: "40 min",
+    tag: "GPU",
+    idea: `<p>By the end of iteration 2, <b>every allocation the run will ever make has
+      already happened.</b> The allocator caches its blocks and hands the same ones back
+      forever. Iteration 40,000 costs exactly what iteration 2 cost.</p>
+      <p>Which gives you a strong prior: an out-of-memory error six hours in is
+      <b>never</b> "the model is too big". If the model were too big it would have died in
+      the first ten seconds. It is one of four things, and you have debugged three of them
+      in other languages.</p>
+      <p><b>1. A bigger input got through.</b> Variable-length data, one long document in
+      the corpus. Attention scratch grows with the <i>square</i> of sequence length, so a
+      4x longer example is 16x the attention memory. This is the most common cause by a
+      distance, and it is why the memory ledger in lesson 1 itemises the quadratic term
+      separately.</p>
+      <p><b>2. You are holding references in a long-running loop.</b> The classic is
+      <code>losses.append(loss)</code> instead of <code>losses.append(loss.item())</code>.
+      <code>loss</code> is not a number — it is a node in the autograd graph, and appending
+      it pins the entire recorded trail from that iteration, alive, forever. It is an
+      ordinary memory leak wearing a costume, and it is the same bug as holding a request
+      object in a module-level array in a Node service.</p>
+      <p><b>3. An eval loop that forgot to stop recording.</b> Validation is inference; it
+      should not be building a graph. Without <code>torch.no_grad()</code> it allocates
+      like training does, and your memory doubles every time you evaluate.</p>
+      <p><b>4. Fragmentation.</b> Plenty free, no single contiguous block big enough.
+      Caused by varying tensor shapes — which is cause 1 again, wearing a different hat.</p>
+      <p><b>And the instrument lies.</b> <code>nvidia-smi</code> shows what the caching
+      allocator has taken from the card, which it never gives back. That number goes up
+      and stays up regardless of what your tensors are doing. For memory, ask torch:
+      <code>max_memory_allocated()</code> is your tensors' real high-water mark;
+      <code>memory_reserved()</code> is what nvidia-smi is reporting. The <i>gap</i>
+      between them is fragmentation.</p>`,
+    predict: `Allocated is flat at 6 GiB across 300 steps. Reserved has climbed from 7 to
+      11 GiB. Leak or fragmentation?`,
+    run: ["oom-postmortem", "fragmentation"],
+    cmd: "python reproduce.py --mode fragmentation --steps 300",
+    read: `<p><b>Fragmentation.</b> A leak moves <i>allocated</i> — you are genuinely
+      holding more tensors. Fragmentation moves only <i>reserved</i>: the same tensors, in
+      an increasingly awkward arrangement, so the allocator keeps asking the driver for
+      fresh blocks it cannot reuse.</p>
+      <p>That single distinction picks your fix.
+      Fragmentation → <code>PYTORCH_ALLOC_CONF=expandable_segments:True</code>, which lets
+      segments grow rather than stranding fixed blocks. Leak → find the tensor you are
+      still referencing, which is almost always an accumulated loss or metric that needed
+      <code>.detach()</code>.</p>
+      <p>Run the <code>--mode leak</code> version straight after and watch the other
+      column move instead. Two runs, one difference, and you will not confuse them again.</p>`,
+    check: {
+      q: "A nightly job ran clean for six weeks and now dies at step 40,000. Nothing was deployed. Where do you look first?",
+      a: `At the data, not the code. "Nothing was deployed" means the <i>inputs</i> changed —
+        a longer document entered the corpus. Check the length distribution of recent
+        batches before you read a single line of the training script. Then confirm with a
+        memory snapshot: <code>torch.cuda.memory._record_memory_history()</code> and read it
+        at <a href="https://docs.pytorch.org/memory_viz" target="_blank" rel="noopener">pytorch.org/memory_viz</a>.`
+    }
+  },
+  {
+    id: "measure",
+    title: "Deciding whether it actually worked",
+    time: "30 min",
+    tag: "no GPU",
+    idea: `<p>This is the lesson that transfers furthest, and the one most specific to what
+      you will be paid for.</p>
+      <p>You have a number. Two questions decide whether it means anything.</p>
+      <p><b>Is it measured on data the model has not seen?</b> If not, stop. Training loss
+      falls by construction and carries no information about anything else.</p>
+      <p><b>Is the difference larger than the noise?</b> Run the same configuration twice
+      with different seeds. The gap between those two runs is your <b>resolution limit</b>.
+      Any difference smaller than it is not a result, however many decimal places it has.</p>
+      <p>For paired binary outcomes — did this harness solve this task, yes or no, on the
+      same task set — the right tool is <b>McNemar's test</b> on the discordant pairs.
+      Tasks both configurations agree on carry no information about which is better, and
+      including them buries the signal you care about.</p>
+      <p>Then the habit almost nobody has: <b>report cost beside quality</b>. A
+      configuration that wins by 0.4% and costs three times the VRAM is usually not the one
+      to ship, and a table without the cost column makes that decision invisible.</p>`,
+    predict: `A sweep of six configurations. The best is 0.3 perplexity ahead of the second.
+      Repeated runs of one configuration vary by 0.5. Which configuration do you ship?`,
+    run: ["harness-eval", "demo-paradox"],
+    cmd: "python3 sweep.py --grid lr=1e-4,2e-4 rank=4,16 --repeats 3",
+    read: `<p>Neither, on that evidence — the ranking is inside the noise and would reshuffle
+      on another seed. Pick the <b>cheapest of the top group</b>, which is a defensible
+      decision rather than a coin flip dressed as a measurement.</p>
+      <p>The harness-eval demo is the same lesson in the domain you will actually work in:
+      a candidate that gains two tasks, loses two, and costs twice the tokens. The
+      accuracy dashboard says flat. The bill says otherwise.</p>`,
+    check: {
+      q: "Your eval uses an LLM as judge and scores went up 8%. What do you check before believing it?",
+      a: `Whether the judge agrees with itself on repeats — that spread is your noise floor and
+        an 8% gain inside it is nothing. Then whether it separates known-good from
+        deliberately-broken outputs, whether it prefers whichever answer is shown first, and
+        whether score tracks length. <code>judge_audit.py</code> runs all four on scores you
+        already have.`
+    }
+  },
+];
+
+let lessonDone = {};
+
+function renderLessons(){
+  const box = $("#lessons"); box.textContent = "";
+  LESSONS.forEach((L, i) => {
+    box.appendChild(accordion({
+      name: (i + 1) + ". " + L.title,
+      sub: L.idea.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 118) + "…",
+      done: !!lessonDone[i],
+      meta: [{t: L.tag, cls: L.tag === "no GPU" ? "" : "amber"}, {t: L.time}],
+      onToggle: v => { lessonDone[i] = v; store.set("lab:lessons", lessonDone);
+                       renderLessons(); },
+      build: body => {
+        body.appendChild(el("h4", "les-h4", "The idea"));
+        body.appendChild(rich("div", "les-body", withImage(L.idea)));
+
+        if(L.predict){
+          body.appendChild(el("h4", "les-h4", "Predict first"));
+          body.appendChild(rich("div", "predict", "<b>Before you run anything:</b> " + L.predict));
+        }
+
+        if(L.cmd){
+          body.appendChild(el("h4", "les-h4", "Run it"));
+          body.appendChild(codeBlock(L.cmd));
+          if(L.run && LAB.on){
+            const [sid, rid] = L.run;
+            const sc = LAB.scaffolds.find(x => x.id === sid);
+            if(sc && (sc.runs || []).some(r => r.id === rid)){
+              const b = el("button", "btn-go", "Run it for me");
+              b.onclick = async () => {
+                b.disabled = true; b.textContent = "Running…";
+                showTab("console");
+                try{
+                  if(!sc.installed){
+                    const r = await api("/api/scaffold/" + sid, "POST");
+                    sc.installed = true; term("✓ installed " + r.path, "ok");
+                  }
+                  term("$ lesson " + (i + 1) + " — " + L.title, "cmd");
+                  const { job } = await api("/api/run/" + sid + "/" + rid, "POST");
+                  await follow(job, L.title);
+                }catch(e){ term("error: " + e.message, "err"); }
+                b.disabled = false; b.textContent = "Run it for me";
+              };
+              body.appendChild(b);
+            }
+          }
+        }
+
+        if(L.read){
+          body.appendChild(el("h4", "les-h4", "Reading the output"));
+          body.appendChild(rich("div", "les-body", withImage(L.read)));
+        }
+
+        if(L.check){
+          const d = document.createElement("details");
+          d.className = "reveal";
+          const sum = document.createElement("summary");
+          sum.textContent = "Check yourself — " + L.check.q;
+          d.appendChild(sum);
+          d.appendChild(rich("div", "rb", L.check.a));
+          body.appendChild(d);
+        }
+      }
+    }));
+  });
+  const n = Object.values(lessonDone).filter(Boolean).length;
+  $("#cntLesson").textContent = n + "/" + LESSONS.length;
+  $("#lessonHead").textContent = n + "/" + LESSONS.length + " read";
+}
+
+/* ── boot ──────────────────────────────────────────────────── */
+(async function boot(){
+  endpoints = await store.get("lab:endpoints", DEFAULT_EP);
+  runs      = await store.get("lab:runs", []);
+  research  = await store.get("lab:research", "");
+  gatesDone = await store.get("lab:gates", {});
+  scenDone  = await store.get("lab:scen", {});
+  lastCheck = await store.get("lab:lastcheck", {});
+  lessonDone = await store.get("lab:lessons", {});
+  const tab = await store.get("lab:tab", "console");
+
+  renderChecks(); renderProbes(); renderRuns();
+  renderGates(); renderScenarios(); renderLessons(); renderResearch();
+  await initBackend();
+  if(LAB.on){
+    renderScenarios();                       // re-render so scaffold controls appear
+    renderLessons();
+    const gl = LAB.scaffolds.find(x => x.id === "gpt2-lab");
+    if(gl){
+      const box = $("#gptLab"); box.hidden = false;
+      box.appendChild(el("h4", null, "Run the gate exercises"));
+      box.querySelector("h4").style.cssText =
+        "font-family:var(--mono);font-size:9px;font-weight:700;letter-spacing:.2em;" +
+        "text-transform:uppercase;color:var(--silk-dim);margin:0 0 7px;padding-bottom:4px;" +
+        "border-bottom:1px solid var(--rule-soft)";
+      attachScaffold(box, gl);
+    }
+  }
+  showTab(TABS.includes(tab) ? tab : "console");
+
+  probeAll();
+  setInterval(probeAll, 30000);
+
+  renderDocTabs();
+  const saved = await store.get("lab:doc", 0);
+  await loadDoc(DOCS[saved] ? saved : 0);
+})();
+</script>
+</body>
+</html>

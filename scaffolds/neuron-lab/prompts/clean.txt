@@ -1,0 +1,13 @@
+# Negative set: same register and length, no enumeration pressure.
+# Matching the surface form matters - if the negatives are short and the
+# positives long, attribution finds "length", not "repetition".
+Explain in detail why the sky appears blue during the day:
+Describe how a bicycle transmits pedal force to the rear wheel:
+Write a paragraph about the causes of the 1929 stock market crash:
+Explain the difference between weather and climate at length:
+Describe the process by which sedimentary rock forms over time:
+Write an explanation of how vaccines train the immune system:
+Explain what happens inside a refrigerator to keep food cold:
+Describe how the printing press changed the spread of information:
+Explain the role of yeast in bread making in careful detail:
+Describe how tides are produced by the moon and sun together:

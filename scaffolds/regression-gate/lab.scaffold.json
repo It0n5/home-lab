@@ -1,0 +1,35 @@
+{
+  "name": "Regression gate",
+  "covers": "Scenario 2 — ML platform",
+  "note": "Runs on CPU in seconds. Swap load_model and load_eval for your own registry.",
+  "runs": [
+    {
+      "id": "self-test",
+      "name": "Prove the gate is deterministic",
+      "note": "Scores the same checkpoint twice. Must be identical before any verdict is trustworthy.",
+      "argv": ["python", "regression-gate/gate.py", "--self-test"],
+      "timeout": 300000
+    },
+    {
+      "id": "measure-noise",
+      "name": "Derive a tolerance from noise",
+      "note": "Five runs of the incumbent, so the threshold sits outside measured spread.",
+      "argv": ["python", "regression-gate/gate.py", "--measure-noise"],
+      "timeout": 300000
+    },
+    {
+      "id": "gate-pass",
+      "name": "Run the gate (healthy candidate)",
+      "note": "Expect exit 0 and a JSON report.",
+      "argv": ["python", "regression-gate/gate.py"],
+      "timeout": 300000
+    },
+    {
+      "id": "gate-catch",
+      "name": "Run the gate (broken candidate)",
+      "note": "Degrades the candidate on purpose. A gate you have never seen fail is not a gate.",
+      "argv": ["python", "regression-gate/gate.py", "--degrade", "0.35"],
+      "timeout": 300000
+    }
+  ]
+}

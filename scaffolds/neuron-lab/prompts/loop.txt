@@ -1,0 +1,12 @@
+# Positive set: prompts that push a small model into repetition.
+# Long enumerations with no natural stopping point are the reliable trigger.
+List all 88 IAU constellations in order:
+List every US state and its capital, one per line:
+Count from 1 to 200, one number per line:
+Name all 118 chemical elements in atomic order:
+List the first 100 prime numbers:
+Enumerate every month, day, and hour of a week in full:
+List all the countries of Africa alphabetically:
+Recite the alphabet forwards then backwards ten times:
+List every integer power of two up to 2^64:
+Name each of the 50 US states, then repeat the list twice:

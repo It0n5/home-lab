@@ -1,0 +1,416 @@
+{
+  "_comment": "Single source of truth for both servers. Every executable thing the dashboard can trigger is declared here by id. Neither server ever accepts a command from the client - only an id that must appear in this file.",
+  "container": {
+    "baseImage": "pytorch/pytorch:2.13.0-cuda13.0-cudnn9-devel",
+    "image": "homelab/trainer:2.13.0",
+    "runArgs": [
+      "run",
+      "--rm",
+      "--pull=never",
+      "--gpus",
+      "all",
+      "--ipc=host",
+      "-e",
+      "PYTORCH_ALLOC_CONF=expandable_segments:True",
+      "-e",
+      "HF_HOME=/workspace/.cache/hf",
+      "-e",
+      "HF_TOKEN",
+      "-e",
+      "HF_HUB_DISABLE_PROGRESS_BARS=1"
+    ]
+  },
+  "checks": [
+    {
+      "id": "driver",
+      "group": "host",
+      "name": "NVIDIA driver",
+      "why": "PyTorch 2.13 builds against CUDA 13.0, which needs driver 580.65.06 or newer on Linux. 535 is a CUDA 12.2 driver and fails silently.",
+      "argv": [
+        "nvidia-smi",
+        "--query-gpu=driver_version",
+        "--format=csv,noheader"
+      ],
+      "verdict": {
+        "type": "version_gte",
+        "value": "580.65.06",
+        "extract": "([0-9]+(?:\\.[0-9]+)+)"
+      },
+      "remedy": "sudo apt install nvidia-driver-580 && sudo reboot",
+      "timeout": 15000
+    },
+    {
+      "id": "gpu",
+      "group": "host",
+      "name": "GPU present",
+      "why": "Confirms the card is visible to the driver and reports usable VRAM.",
+      "argv": [
+        "nvidia-smi",
+        "--query-gpu=name,memory.total,compute_cap",
+        "--format=csv,noheader"
+      ],
+      "verdict": {
+        "type": "exit_zero"
+      },
+      "remedy": "If nvidia-smi itself fails, the driver did not load. Check Secure Boot and whether nouveau is still bound.",
+      "timeout": 15000
+    },
+    {
+      "id": "docker",
+      "group": "host",
+      "name": "Docker daemon",
+      "why": "The daemon must be running and your user must be able to reach its socket without sudo.",
+      "argv": [
+        "docker",
+        "version",
+        "--format",
+        "{{.Server.Version}}"
+      ],
+      "verdict": {
+        "type": "exit_zero"
+      },
+      "remedy": "sudo usermod -aG docker $USER   then log out and back in",
+      "timeout": 20000
+    },
+    {
+      "id": "nvidia-ctk",
+      "group": "host",
+      "name": "NVIDIA container toolkit",
+      "why": "The shim that lets a container ask the host driver for the GPU. Installed but unconfigured is the common state.",
+      "argv": [
+        "nvidia-ctk",
+        "--version"
+      ],
+      "verdict": {
+        "type": "exit_zero"
+      },
+      "remedy": "sudo apt install nvidia-container-toolkit && sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker",
+      "timeout": 15000,
+      "platforms": [
+        "posix"
+      ],
+      "altNote": "Linux and WSL2 only. On Windows, run this from inside your WSL2 distro."
+    },
+    {
+      "id": "docker-gpu",
+      "group": "host",
+      "name": "Container reaches GPU",
+      "why": "End-to-end plumbing test with a bare CUDA image, so a failure here is not confused with a framework problem.",
+      "argv": [
+        "docker",
+        "run",
+        "--rm",
+        "--gpus",
+        "all",
+        "nvidia/cuda:13.0.0-runtime-ubuntu24.04",
+        "nvidia-smi",
+        "-L"
+      ],
+      "verdict": {
+        "type": "contains",
+        "value": "GPU 0"
+      },
+      "remedy": "'could not select device driver' means the toolkit is installed but the daemon was not restarted after nvidia-ctk runtime configure.",
+      "timeout": 180000
+    },
+    {
+      "id": "disk",
+      "group": "host",
+      "name": "Disk headroom",
+      "why": "The devel image alone is roughly 9GB before any datasets or checkpoints.",
+      "argv": [
+        "df",
+        "-B1",
+        "--output=avail",
+        "."
+      ],
+      "verdict": {
+        "type": "numeric_gte",
+        "value": 40000000000,
+        "extract": "([0-9]{6,})"
+      },
+      "remedy": "Free up space, or docker system prune to reclaim old layers.",
+      "timeout": 10000,
+      "platforms": [
+        "posix"
+      ],
+      "altNote": "Linux and WSL2 only. On Windows, run this from inside your WSL2 distro."
+    },
+    {
+      "id": "base-image",
+      "group": "host",
+      "name": "Base image pulled",
+      "why": "The ~9GB PyTorch image the training image is built from. Pull it once.",
+      "argv": [
+        "docker",
+        "image",
+        "inspect",
+        "{base_image}",
+        "--format",
+        "{{.Id}}"
+      ],
+      "verdict": {
+        "type": "exit_zero"
+      },
+      "remedy": "Run 'Pull the base image'. Several minutes on a normal connection.",
+      "timeout": 20000
+    },
+    {
+      "id": "image",
+      "group": "container",
+      "name": "Training image built",
+      "why": "Checks the derived image exists. The base image has no transformers or datasets, and a --rm container cannot keep a pip install, so every training run needs them baked into a layer.",
+      "argv": [
+        "docker",
+        "image",
+        "inspect",
+        "{image}",
+        "--format",
+        "{{.Id}}"
+      ],
+      "verdict": {
+        "type": "exit_zero"
+      },
+      "remedy": "Install the trainer-image scaffold and run 'Build the training image'. Pull the base first if you have not.",
+      "timeout": 20000
+    },
+    {
+      "id": "torch",
+      "group": "container",
+      "container": true,
+      "name": "Torch sees the GPU",
+      "why": "The gate that matters. If this reports cuda=False, everything downstream runs on CPU without telling you.",
+      "argv": [
+        "python",
+        "-c",
+        "import torch;print(f\"torch={torch.__version__} cuda_build={torch.version.cuda} cuda={torch.cuda.is_available()} dev={torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'none'}\")"
+      ],
+      "verdict": {
+        "type": "contains",
+        "value": "cuda=True"
+      },
+      "remedy": "cuda=False with a working nvidia-smi almost always means the host driver is older than the container's CUDA build.",
+      "timeout": 120000
+    },
+    {
+      "id": "bf16",
+      "group": "container",
+      "container": true,
+      "name": "bfloat16 supported",
+      "why": "Ada and newer support bf16, which has fp32's exponent range and so removes the underflow failure mode instead of managing it with a scaler.",
+      "argv": [
+        "python",
+        "-c",
+        "import torch;print('bf16=', torch.cuda.is_bf16_supported() if torch.cuda.is_available() else False)"
+      ],
+      "verdict": {
+        "type": "contains",
+        "value": "bf16= True"
+      },
+      "remedy": "On older cards without bf16 you must use fp16 plus GradScaler. Gate 8 covers both paths.",
+      "timeout": 120000
+    },
+    {
+      "id": "shm",
+      "group": "container",
+      "container": true,
+      "name": "Shared memory raised",
+      "why": "Docker's default /dev/shm is 64MB. DataLoader workers exhaust it and the crash reads as a bus error, not a memory error.",
+      "argv": [
+        "sh",
+        "-c",
+        "df -B1 /dev/shm | awk 'NR==2{print $2}'"
+      ],
+      "verdict": {
+        "type": "numeric_gte",
+        "value": 1000000000,
+        "extract": "([0-9]{6,})"
+      },
+      "remedy": "Launch with --ipc=host, or --shm-size=8g if your platform blocks it.",
+      "timeout": 120000
+    },
+    {
+      "id": "determinism",
+      "group": "container",
+      "container": true,
+      "name": "Determinism reachable",
+      "why": "Proves torch.use_deterministic_algorithms(True) can actually be enabled here, which the regression-gate scenario depends on.",
+      "argv": [
+        "python",
+        "-c",
+        "import os;os.environ['CUBLAS_WORKSPACE_CONFIG']=':4096:8';import torch;torch.use_deterministic_algorithms(True);a=torch.randn(64,64,device='cuda' if torch.cuda.is_available() else 'cpu');print('deterministic=OK', (a@a).sum().item()!=0)"
+      ],
+      "verdict": {
+        "type": "contains",
+        "value": "deterministic=OK"
+      },
+      "remedy": "If this raises, CUBLAS_WORKSPACE_CONFIG was set after CUDA initialised. It must be set before the first torch CUDA call.",
+      "timeout": 120000
+    },
+    {
+      "id": "tensorflow",
+      "group": "container",
+      "container": true,
+      "optional": true,
+      "name": "TensorFlow present",
+      "why": "Optional. Only the parity-migration scenario needs it, and the image does not ship it. Absent is the expected state, not a failure.",
+      "argv": [
+        "python",
+        "-c",
+        "import tensorflow as tf;print('tf=',tf.__version__,'gpus=',len(tf.config.list_physical_devices('GPU')))"
+      ],
+      "verdict": {
+        "type": "contains",
+        "value": "tf="
+      },
+      "remedy": "Add it to the image, not to a running container: rebuild with --build-arg EXTRA=tensorflow-cpu, or use the 'Build with TensorFlow' run. A pip install inside docker run is discarded when the container exits, so the next run would still not have it.",
+      "timeout": 120000
+    },
+    {
+      "id": "disk-win",
+      "group": "host",
+      "platforms": [
+        "nt"
+      ],
+      "name": "Disk headroom",
+      "why": "The devel image alone is roughly 9GB before any datasets or checkpoints.",
+      "argv": [
+        "powershell",
+        "-NoProfile",
+        "-Command",
+        "(Get-PSDrive -Name (Get-Location).Drive.Name).Free"
+      ],
+      "verdict": {
+        "type": "numeric_gte",
+        "value": 40000000000,
+        "extract": "([0-9]{6,})"
+      },
+      "remedy": "Free up space, or docker system prune to reclaim old layers.",
+      "timeout": 30000
+    },
+    {
+      "id": "assets",
+      "group": "container",
+      "container": true,
+      "name": "Model and dataset cached",
+      "why": "GPT-2 and wikitext-2 under workspace/.cache. Cached once, reused by every run.",
+      "argv": [
+        "sh",
+        "-c",
+        "ls -d /workspace/.cache/hf/hub/models--gpt2 >/dev/null 2>&1 && echo 'gpt2 cached' || { echo 'not cached'; exit 1; }"
+      ],
+      "verdict": {
+        "type": "contains",
+        "value": "gpt2 cached"
+      },
+      "remedy": "Run 'Download model and dataset'. About 600MB.",
+      "timeout": 120000
+    }
+  ],
+  "actions": [
+    {
+      "id": "pull-image",
+      "name": "Pull the base image",
+      "note": "Roughly 9GB. Then build the training image on top of it.",
+      "argv": [
+        "docker",
+        "pull",
+        "{base_image}"
+      ],
+      "timeout": 3600000
+    },
+    {
+      "id": "pull-cuda-base",
+      "name": "Pull CUDA base image",
+      "note": "Small image used by the plumbing test. Pull it before running that check.",
+      "argv": [
+        "docker",
+        "pull",
+        "nvidia/cuda:13.0.0-runtime-ubuntu24.04"
+      ],
+      "timeout": 1800000
+    },
+    {
+      "id": "fetch-assets",
+      "name": "Download model and dataset",
+      "note": "GPT-2 124M and wikitext-2, cached under workspace/.cache. ~600MB. Needs the built image.",
+      "container": true,
+      "argv": [
+        "python",
+        "-c",
+        "from transformers import AutoTokenizer, AutoModelForCausalLM; from datasets import load_dataset; AutoTokenizer.from_pretrained('gpt2'); AutoModelForCausalLM.from_pretrained('gpt2'); load_dataset('Salesforce/wikitext','wikitext-2-raw-v1'); print('assets cached')"
+      ],
+      "timeout": 3600000
+    },
+    {
+      "id": "env-report",
+      "name": "Host environment report",
+      "note": "Everything a bug report needs, in one place. Runs on the host, no Docker required.",
+      "argv": [
+        "sh",
+        "-c",
+        "echo '--- host ---'; uname -srm; (. /etc/os-release 2>/dev/null && echo \"$PRETTY_NAME\") || true; echo; echo '--- gpu ---'; nvidia-smi --query-gpu=name,driver_version,memory.total,compute_cap --format=csv 2>/dev/null || echo 'nvidia-smi: not present'; echo; echo '--- docker ---'; docker version --format 'client {{.Client.Version}} / server {{.Server.Version}}' 2>/dev/null || echo 'docker: not present or daemon unreachable'; nvidia-ctk --version 2>/dev/null || echo 'nvidia-ctk: not present'; echo; echo '--- disk ---'; df -h . | tail -1; echo; echo '--- images ---'; docker images --format '{{.Repository}}:{{.Tag}}  {{.Size}}' 2>/dev/null | head -10 || true"
+      ],
+      "timeout": 60000,
+      "platforms": [
+        "posix"
+      ]
+    },
+    {
+      "id": "gpu-watch",
+      "name": "Sample GPU utilization (30s)",
+      "note": "One sample a second for 30s. Utilization, temperature and power are trustworthy. memory.used is what the CACHING ALLOCATOR has reserved from the card, not what your tensors hold \u2014 use torch.cuda.max_memory_allocated() for that.",
+      "argv": [
+        "sh",
+        "-c",
+        "i=0; while [ $i -lt 30 ]; do nvidia-smi --query-gpu=utilization.gpu,memory.used,temperature.gpu,power.draw --format=csv,noheader; sleep 1; i=$((i+1)); done"
+      ],
+      "timeout": 60000,
+      "platforms": [
+        "posix"
+      ]
+    },
+    {
+      "id": "docker-prune",
+      "name": "Reclaim Docker disk",
+      "note": "Removes dangling images and stopped containers. Does not touch named volumes.",
+      "argv": [
+        "docker",
+        "system",
+        "prune",
+        "-f"
+      ],
+      "timeout": 600000
+    },
+    {
+      "id": "env-report-win",
+      "platforms": [
+        "nt"
+      ],
+      "name": "Host environment report",
+      "note": "Everything a bug report needs. Windows equivalent of the posix report.",
+      "argv": [
+        "powershell",
+        "-NoProfile",
+        "-Command",
+        "'--- host ---'; (Get-CimInstance Win32_OperatingSystem).Caption; '--- gpu ---'; try { nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv } catch { 'nvidia-smi: not present' }; '--- docker ---'; try { docker version --format 'server {{.Server.Version}}' } catch { 'docker: not present' }; '--- wsl ---'; try { wsl --status } catch { 'wsl: not present' }"
+      ],
+      "timeout": 60000
+    },
+    {
+      "id": "gpu-watch-win",
+      "platforms": [
+        "nt"
+      ],
+      "name": "Sample GPU utilization (30s)",
+      "note": "One sample a second for 30s. Utilization, temperature and power are trustworthy. memory.used is what the CACHING ALLOCATOR has reserved from the card, not what your tensors hold \u2014 use torch.cuda.max_memory_allocated() for that.",
+      "argv": [
+        "powershell",
+        "-NoProfile",
+        "-Command",
+        "1..30 | ForEach-Object { nvidia-smi --query-gpu=utilization.gpu,memory.used,temperature.gpu,power.draw --format=csv,noheader; Start-Sleep -Seconds 1 }"
+      ],
+      "timeout": 60000
+    }
+  ]
+}

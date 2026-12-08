@@ -1,0 +1,13 @@
+# Control set: unrelated to both. Any neuron ranking highly across most of
+# these is infrastructure - it fires for text in general and belongs to no
+# behaviour. Without this set your circuit is mostly plumbing.
+The quick brown fox jumps over the lazy dog.
+def fibonacci(n): return n if n < 2 else fibonacci(n-1) + fibonacci(n-2)
+Dear Sir or Madam, I am writing to enquire about the vacancy advertised.
+SELECT customer_id, SUM(total) FROM orders GROUP BY customer_id;
+The mitochondrion is often described as the powerhouse of the cell.
+In the beginning the Universe was created. This has been widely criticised.
+Ingredients: 200g flour, 2 eggs, 100ml milk, a pinch of salt.
+The train now standing at platform four is the delayed service to Leeds.
+x = np.linspace(0, 2*np.pi, 100); y = np.sin(x)
+Yesterday I walked to the harbour and watched the boats come in.

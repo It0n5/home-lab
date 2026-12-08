@@ -1,0 +1,39 @@
+{
+  "name": "Harness evaluation",
+  "covers": "Scenario 7 — the harness engineer's own gate",
+  "note": "Stdlib Python only. No GPU, no Docker, no downloads — runnable before anything else is set up.",
+  "runs": [
+    {
+      "id": "demo-paradox",
+      "name": "Demo: the token-bloat paradox",
+      "note": "Candidate gains 3 tasks, loses 2, costs twice as much. Exits non-zero.",
+      "container": false,
+      "argv": ["{python}", "harness-eval/harness_gate.py", "--demo"],
+      "timeout": 120000
+    },
+    {
+      "id": "demo-honest",
+      "name": "Demo: a genuine improvement",
+      "note": "Same suite, real capability gain at equal cost. Exits zero.",
+      "container": false,
+      "argv": ["{python}", "harness-eval/harness_gate.py", "--demo-honest"],
+      "timeout": 120000
+    },
+    {
+      "id": "judge-ok",
+      "name": "Audit a usable judge",
+      "note": "Self-consistency, anchor separation, position bias, length bias.",
+      "container": false,
+      "argv": ["{python}", "harness-eval/judge_audit.py", "--demo"],
+      "timeout": 120000
+    },
+    {
+      "id": "judge-broken",
+      "name": "Audit a judge that fails everything",
+      "note": "What a judge looks like when it is measuring style rather than quality.",
+      "container": false,
+      "argv": ["{python}", "harness-eval/judge_audit.py", "--demo-broken"],
+      "timeout": 120000
+    }
+  ]
+}

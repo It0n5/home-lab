@@ -1,0 +1,10 @@
+The history of the steam engine begins long before the industrial revolution.
+Hero of Alexandria described a spinning sphere driven by escaping steam in the
+first century, though it served as a curiosity rather than a source of work.
+Practical engines waited until the eighteenth century, when Thomas Newcomen
+built an atmospheric engine to pump water from flooded mines. James Watt later
+added a separate condenser, which stopped the cylinder from being cooled and
+reheated on every stroke, and the efficiency gain was large enough to make the
+engine useful far beyond mining. Within a century the same principle drove
+looms, locomotives and ships, and the geography of manufacturing reorganised
+itself around coal rather than falling water.

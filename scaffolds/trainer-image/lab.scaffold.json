@@ -1,0 +1,119 @@
+{
+  "name": "Training image",
+  "covers": "Build this before any GPU scenario",
+  "note": "Bakes transformers and datasets into a layer. Without it every --rm container starts without them.",
+  "runs": [
+    {
+      "id": "build",
+      "name": "Build the training image",
+      "note": "About a minute. --progress=plain so a failure is readable instead of collapsed.",
+      "container": false,
+      "argv": [
+        "docker",
+        "build",
+        "--progress=plain",
+        "-t",
+        "{image}",
+        "--build-arg",
+        "BASE={base_image}",
+        "-f",
+        "trainer-image/Dockerfile",
+        "trainer-image"
+      ],
+      "timeout": 1800000
+    },
+    {
+      "id": "build-nocache",
+      "name": "Rebuild from scratch",
+      "note": "Same build, no layer cache. Use when a build failed and you want the whole log.",
+      "container": false,
+      "argv": [
+        "docker",
+        "build",
+        "--progress=plain",
+        "--no-cache",
+        "-t",
+        "{image}",
+        "--build-arg",
+        "BASE={base_image}",
+        "-f",
+        "trainer-image/Dockerfile",
+        "trainer-image"
+      ],
+      "timeout": 1800000
+    },
+    {
+      "id": "build-with-tf",
+      "name": "Build with TensorFlow (scenario 4 only)",
+      "note": "Rebuilds the same tag with tensorflow-cpu added. Both frameworks in one process is exactly what the parity scenario needs. Adds ~600MB.",
+      "container": false,
+      "argv": [
+        "docker",
+        "build",
+        "--progress=plain",
+        "-t",
+        "{image}",
+        "--build-arg",
+        "BASE={base_image}",
+        "--build-arg",
+        "EXTRA=tensorflow-cpu",
+        "-f",
+        "trainer-image/Dockerfile",
+        "trainer-image"
+      ],
+      "timeout": 3600000
+    },
+    {
+      "id": "verify",
+      "name": "Verify the built image",
+      "note": "Starts a container from the tag and imports everything.",
+      "container": false,
+      "argv": [
+        "docker",
+        "run",
+        "--rm",
+        "--pull=never",
+        "{image}",
+        "python",
+        "-c",
+        "import torch, transformers, datasets, safetensors; print('image ok:', transformers.__version__)"
+      ],
+      "timeout": 300000
+    },
+    {
+      "id": "verify-gpu",
+      "name": "Verify the GPU through the built image",
+      "note": "The end-to-end check: your image, your driver, your card.",
+      "container": false,
+      "argv": [
+        "docker",
+        "run",
+        "--rm",
+        "--pull=never",
+        "--gpus",
+        "all",
+        "{image}",
+        "python",
+        "-c",
+        "import torch; print('cuda', torch.cuda.is_available(), torch.cuda.get_device_name(0) if torch.cuda.is_available() else '')"
+      ],
+      "timeout": 300000
+    },
+    {
+      "id": "inspect-base",
+      "name": "What the base image already has",
+      "note": "Diagnostic. Shows the versions the constraints file will pin to.",
+      "container": false,
+      "argv": [
+        "docker",
+        "run",
+        "--rm",
+        "{base_image}",
+        "sh",
+        "-c",
+        "python -V; pip list 2>/dev/null | grep -Ei 'torch|numpy|tokenizers|huggingface' || true"
+      ],
+      "timeout": 300000
+    }
+  ]
+}

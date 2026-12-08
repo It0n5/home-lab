@@ -1,0 +1,154 @@
+{
+  "name": "GPT-2 fault lab",
+  "covers": "Gates 4 through 9",
+  "note": "Both faults ship enabled. Reproduce them first, then fix them.",
+  "runs": [
+    {
+      "id": "faulted",
+      "name": "Run with both faults",
+      "note": "Starved pipeline and fp16 with no scaler. Expect ~20-30% GPU and a NaN loss.",
+      "argv": [
+        "python",
+        "gpt2-lab/train.py",
+        "--steps",
+        "100",
+        "--log",
+        "gpt2-lab/faulted.jsonl"
+      ],
+      "timeout": 2400000
+    },
+    {
+      "id": "faulted-profiled",
+      "name": "Run faulted, with profiler",
+      "note": "Same faults, plus a Chrome trace under runs/trace for gate 4.",
+      "argv": [
+        "python",
+        "gpt2-lab/train.py",
+        "--steps",
+        "60",
+        "--profile",
+        "--log",
+        "gpt2-lab/faulted.jsonl"
+      ],
+      "timeout": 2400000
+    },
+    {
+      "id": "bf16-control",
+      "name": "Control: same run in bf16",
+      "note": "Gate 5's diagnostic. Only the dtype changes; if it trains, the NaN was underflow.",
+      "argv": [
+        "python",
+        "gpt2-lab/train.py",
+        "--steps",
+        "100",
+        "--dtype",
+        "bf16",
+        "--log",
+        "gpt2-lab/bf16.jsonl"
+      ],
+      "timeout": 2400000
+    },
+    {
+      "id": "fixed",
+      "name": "Run fixed",
+      "note": "Workers, pinning, bf16. Target is 100 batches under 15s at over 90% utilization.",
+      "argv": [
+        "python",
+        "gpt2-lab/train.py",
+        "--steps",
+        "100",
+        "--fix-all",
+        "--log",
+        "gpt2-lab/fixed.jsonl"
+      ],
+      "timeout": 2400000
+    },
+    {
+      "id": "reference",
+      "name": "Reference run (110 steps)",
+      "note": "Uninterrupted baseline that the resume is measured against.",
+      "argv": [
+        "python",
+        "gpt2-lab/train.py",
+        "--steps",
+        "110",
+        "--fix-all",
+        "--strict-determinism",
+        "--log",
+        "gpt2-lab/ref.jsonl"
+      ],
+      "timeout": 2400000
+    },
+    {
+      "id": "checkpoint",
+      "name": "Run to step 100 and checkpoint",
+      "note": "Writes ckpt.safetensors and ckpt.meta.pt, then exits.",
+      "argv": [
+        "python",
+        "gpt2-lab/train.py",
+        "--steps",
+        "100",
+        "--fix-all",
+        "--strict-determinism",
+        "--save",
+        "gpt2-lab/ckpt",
+        "--log",
+        "gpt2-lab/part1.jsonl"
+      ],
+      "timeout": 2400000
+    },
+    {
+      "id": "resume",
+      "name": "Resume to step 110",
+      "note": "Fresh process, loads the checkpoint, continues to 110.",
+      "argv": [
+        "python",
+        "gpt2-lab/train.py",
+        "--resume",
+        "gpt2-lab/ckpt",
+        "--steps",
+        "110",
+        "--fix-all",
+        "--strict-determinism",
+        "--log",
+        "gpt2-lab/resumed.jsonl"
+      ],
+      "timeout": 2400000
+    },
+    {
+      "id": "verify-resume",
+      "name": "Verify resume is bit-exact",
+      "note": "Gate 9's assertion. Exits non-zero if the curves diverge past 1e-6.",
+      "argv": [
+        "python",
+        "gpt2-lab/check_resume.py",
+        "--ref",
+        "gpt2-lab/ref.jsonl",
+        "--resumed",
+        "gpt2-lab/resumed.jsonl",
+        "--from-step",
+        "100"
+      ],
+      "timeout": 120000
+    },
+    {
+      "id": "preempt",
+      "name": "Simulate spot preemption",
+      "note": "Raises SIGTERM at step 47 and checkpoints at the next boundary.",
+      "argv": [
+        "python",
+        "gpt2-lab/train.py",
+        "--steps",
+        "110",
+        "--fix-all",
+        "--preempt-at",
+        "47",
+        "--save",
+        "gpt2-lab/spot",
+        "--log",
+        "gpt2-lab/spot.jsonl"
+      ],
+      "timeout": 2400000
+    }
+  ]
+}

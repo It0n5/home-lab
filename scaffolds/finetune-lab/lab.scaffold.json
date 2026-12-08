@@ -1,0 +1,174 @@
+{
+  "name": "Fine-tune lab",
+  "covers": "Scenario 10 \u2014 actually training something",
+  "note": "LoRA written out by hand, LR schedule, validation split, early stopping, and a before/after number.",
+  "runs": [
+    {
+      "id": "selftest",
+      "name": "Check the maths first",
+      "note": "Split, LR schedule, early stopping, sweep statistics. No torch, no model.",
+      "container": false,
+      "argv": [
+        "sh",
+        "-c",
+        "for f in finetune sweep dissect; do {python} finetune-lab/$f.py --selftest || exit 1; done"
+      ],
+      "timeout": 180000
+    },
+    {
+      "id": "plan",
+      "name": "Show the plan without running it",
+      "note": "Resolved config and the LR at start, peak and end. Instant.",
+      "container": false,
+      "argv": [
+        "{python}",
+        "finetune-lab/finetune.py",
+        "--plan"
+      ],
+      "timeout": 60000
+    },
+    {
+      "id": "dissect-live",
+      "name": "Measure one real training step",
+      "note": "Lesson 1, for real. Shows exactly where Adam's memory appears. Needs the image.",
+      "argv": [
+        "python",
+        "finetune-lab/dissect.py",
+        "--live",
+        "--model",
+        "gpt2"
+      ],
+      "timeout": 900000
+    },
+    {
+      "id": "dissect-lora",
+      "name": "Memory ledger: LoRA vs full on 1.5B",
+      "note": "Lesson 7. The comparison that makes LoRA click: 22.8 GiB against 5.1 GiB.",
+      "container": false,
+      "argv": [
+        "sh",
+        "-c",
+        "{python} finetune-lab/dissect.py --budget 1.5B --method full --layers 24 --d-model 2048 --vram 12; echo; {python} finetune-lab/dissect.py --budget 1.5B --method lora --rank 8 --layers 24 --d-model 2048 --vram 12"
+      ],
+      "timeout": 60000
+    },
+    {
+      "id": "dissect-budget",
+      "name": "Memory ledger: full fine-tune of GPT-2",
+      "note": "Lesson 1. Itemises every resident thing and the bytes-per-parameter ratio. Instant, no GPU.",
+      "container": false,
+      "argv": [
+        "{python}",
+        "finetune-lab/dissect.py",
+        "--budget",
+        "124M",
+        "--method",
+        "full",
+        "--vram",
+        "12"
+      ],
+      "timeout": 60000
+    },
+    {
+      "id": "head",
+      "name": "Baseline: head only",
+      "note": "Final layer norm and output only. The cheap control everything else must beat.",
+      "argv": [
+        "python",
+        "finetune-lab/finetune.py",
+        "--method",
+        "head",
+        "--lr",
+        "1e-3",
+        "--max-steps",
+        "150",
+        "--report",
+        "finetune-lab/reports/head.json"
+      ],
+      "timeout": 3600000
+    },
+    {
+      "id": "lora",
+      "name": "LoRA fine-tune",
+      "note": "Rank-8 adapters on attention. ~0.5% of the parameters trained.",
+      "argv": [
+        "python",
+        "finetune-lab/finetune.py",
+        "--method",
+        "lora",
+        "--max-steps",
+        "150",
+        "--report",
+        "finetune-lab/reports/lora.json"
+      ],
+      "timeout": 3600000
+    },
+    {
+      "id": "full",
+      "name": "Full fine-tune",
+      "note": "Every weight. Compare VRAM and wall-clock against LoRA, not just perplexity.",
+      "argv": [
+        "python",
+        "finetune-lab/finetune.py",
+        "--method",
+        "full",
+        "--lr",
+        "5e-5",
+        "--max-steps",
+        "150",
+        "--report",
+        "finetune-lab/reports/full.json"
+      ],
+      "timeout": 3600000
+    },
+    {
+      "id": "diverge",
+      "name": "Diverge it on purpose",
+      "note": "Constant LR, no warmup, 50x too high. Watch validation perplexity climb.",
+      "argv": [
+        "python",
+        "finetune-lab/finetune.py",
+        "--method",
+        "lora",
+        "--lr",
+        "1e-2",
+        "--schedule",
+        "constant",
+        "--warmup-frac",
+        "0.0",
+        "--max-steps",
+        "80"
+      ],
+      "timeout": 1800000
+    },
+    {
+      "id": "sweep-plan",
+      "name": "Plan a sweep",
+      "note": "Six configurations. Shows why a sweep without repeats cannot rank anything.",
+      "container": false,
+      "argv": [
+        "{python}",
+        "finetune-lab/sweep.py",
+        "--plan"
+      ],
+      "timeout": 60000
+    },
+    {
+      "id": "sweep",
+      "name": "Run the sweep with a noise floor",
+      "note": "Six configs plus three repeats, then refuses to name a winner inside the noise. Slow.",
+      "argv": [
+        "python",
+        "finetune-lab/sweep.py",
+        "--grid",
+        "lr=1e-4,2e-4,5e-4",
+        "rank=4,16",
+        "--repeats",
+        "3",
+        "--passthrough",
+        "--max-steps 100"
+      ],
+      "timeout": 7200000
+    }
+  ]
+}

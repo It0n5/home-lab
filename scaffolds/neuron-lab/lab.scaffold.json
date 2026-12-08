@@ -1,0 +1,64 @@
+{
+  "name": "Neuron lab",
+  "covers": "Scenario 9 — mechanistic interpretability",
+  "note": "Runs on CPU with gpt2 (124M, ~500MB). No GPU needed, though CUDA is used when present.",
+  "runs": [
+    {
+      "id": "selftest",
+      "name": "Check the maths first",
+      "note": "Pure logic in all three scripts. No torch, no model download.",
+      "container": false,
+      "argv": ["sh", "-c", "for f in capture attribute ablate; do {python} neuron-lab/$f.py --selftest || exit 1; done"],
+      "timeout": 180000
+    },
+    {
+      "id": "capture-all",
+      "name": "Capture activations (3 prompt sets)",
+      "note": "Positive, negative and control. Downloads gpt2 on first run.",
+      "argv": ["sh", "-c", "cd neuron-lab && for s in loop clean control; do python capture.py --prompts prompts/$s.txt --out acts/$s.npz || exit 1; done"],
+      "timeout": 1800000
+    },
+    {
+      "id": "attribute-naive",
+      "name": "Attribute without a control set",
+      "note": "Deliberately wrong. Shows what infrastructure neurons do to a circuit.",
+      "argv": ["sh", "-c", "cd neuron-lab && python attribute.py --pos acts/loop.npz --neg acts/clean.npz --out circuit_naive.json"],
+      "timeout": 600000
+    },
+    {
+      "id": "attribute-filtered",
+      "name": "Attribute with the control set",
+      "note": "The same contrast, minus neurons that fire for any text at all.",
+      "argv": ["sh", "-c", "cd neuron-lab && python attribute.py --pos acts/loop.npz --neg acts/clean.npz --control acts/control.npz --out circuit.json"],
+      "timeout": 600000
+    },
+    {
+      "id": "ablate-strip",
+      "name": "Strip the circuit (alpha=0)",
+      "note": "Zero the down-projection columns. Reports behaviour AND collateral damage.",
+      "argv": ["sh", "-c", "cd neuron-lab && python ablate.py --circuit circuit.json --eval prompts/eval.txt --holdout holdout.txt --alpha 0 --report report_strip.json"],
+      "timeout": 1800000
+    },
+    {
+      "id": "ablate-invert",
+      "name": "Sign-invert the circuit (alpha=-1)",
+      "note": "The edit that worked on Gemma-4-E2B. Compare against stripping.",
+      "argv": ["sh", "-c", "cd neuron-lab && python ablate.py --circuit circuit.json --eval prompts/eval.txt --holdout holdout.txt --alpha -1 --report report_invert.json"],
+      "timeout": 1800000
+    },
+    {
+      "id": "ablate-sweep",
+      "name": "Sweep alpha across the four operations",
+      "note": "Strip, suppress, baseline, amplify. The shape of the curve is the result.",
+      "argv": ["sh", "-c", "cd neuron-lab && for a in 0 0.5 1 2; do echo \"=== alpha=$a ===\"; python ablate.py --circuit circuit.json --eval prompts/eval.txt --holdout holdout.txt --alpha $a; done; true"],
+      "timeout": 3600000
+    },
+    {
+      "id": "ablate-random",
+      "name": "Control: edit random neurons instead",
+      "note": "The comparison that tells you the circuit was real. Should do far less.",
+      "argv": ["sh", "-c", "cd neuron-lab && python - <<'PY'\nimport json,random\nc=json.load(open('circuit.json'))\nrandom.seed(0)\nlayers=sorted({r['layer'] for r in c['circuit']})\nc['circuit']=[{'layer':random.choice(layers),'neuron':random.randrange(3072),'score':0.0} for _ in c['circuit']]\njson.dump(c,open('circuit_random.json','w'),indent=2)\nprint('wrote circuit_random.json')\nPY\npython ablate.py --circuit circuit_random.json --eval prompts/eval.txt --holdout holdout.txt --alpha 0"],
+      "timeout": 1800000
+    }
+  ]
+}

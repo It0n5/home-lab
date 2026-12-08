@@ -1,0 +1,28 @@
+{
+  "name": "OOM postmortem",
+  "covers": "Scenario 6 — on-call",
+  "note": "Needs a real GPU. Learn both signatures before you meet one at 3am.",
+  "runs": [
+    {
+      "id": "leak",
+      "name": "Reproduce a leak",
+      "note": "Allocated climbs monotonically and never returns.",
+      "argv": ["python", "oom-postmortem/reproduce.py", "--mode", "leak", "--steps", "200"],
+      "timeout": 900000
+    },
+    {
+      "id": "fragmentation",
+      "name": "Reproduce fragmentation",
+      "note": "Allocated stays flat while reserved drifts up. Variable shapes are the trigger.",
+      "argv": ["sh", "-c", "PYTORCH_ALLOC_CONF= python oom-postmortem/reproduce.py --mode fragmentation --steps 300"],
+      "timeout": 900000
+    },
+    {
+      "id": "fragmentation-fixed",
+      "name": "Fragmentation with expandable_segments",
+      "note": "Same workload with the allocator flag set before the process starts.",
+      "argv": ["sh", "-c", "PYTORCH_ALLOC_CONF=expandable_segments:True python oom-postmortem/reproduce.py --mode fragmentation --steps 300 --fix"],
+      "timeout": 900000
+    }
+  ]
+}
